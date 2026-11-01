@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         CustomLogs — Rodina RP
 // @namespace    customlogs.rodina
-// @version      5.5.0
-// @description  Поиск (Пробив, Махинатор, Вирты), Лог Проверки, Ивенты, профиль, анимации, фон логов, кастомизация, обновления
+// @version      5.7.0
+// @description  Пробив, Махинатор, Вирты, Логирование, Администрация по серверам, профиль, кастомизация, обновления
 // @match        https://rodina.logsparser.info/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @connect      raw.githubusercontent.com
+// @connect      forum.rodina-rp.com
 // @run-at       document-idle
 // @updateURL    https://raw.githubusercontent.com/Customka/customlogs/main/customlogs.user.js
 // @downloadURL  https://raw.githubusercontent.com/Customka/customlogs/main/customlogs.user.js
@@ -21,22 +22,19 @@
   /* =========================================================
      НАСТРОЙКИ
      ========================================================= */
-  const VERSION = 'v5.5.0';
-  const VERSION_NUM = '5.5.0';
+  const VERSION = 'v5.7.0';
+  const VERSION_NUM = '5.7.0';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Customka/customlogs/main/customlogs.user.js';
+  const FORUM_URL = 'https://forum.rodina-rp.com/threads/1144/post-6319999';
   const OWNER_NICK = 'without_custom';
   const OWNER_PASS = '124578';
 
   const IDLE_MS = 7 * 60 * 1000;
   const UPD_CHECK_MS = 30 * 60 * 1000;
-  const INACTIVE_DAYS = 30;
-  const UPD_CRIT_DAYS = 1;
-  const UPD_BLOCK_DAYS = 3;
-  const UPD_RED_DAYS = 30;
+  const UPD_BLOCK_MS = 24 * 60 * 60 * 1000;   // через 24 часа после выхода версии скрипт не работает
   const STREAK_RESET_DAYS = 7;
   const STREAK_PROTECT = 200;
-  const MAX_RETRY_429 = 4;
-  const ROW_CAP = 20000;
+  const ROW_CAP = 500000;
   const MAX_RENDER = 3000;
   const JOBS_CAP = 30;
   const SAVE_EVERY = 5;
@@ -45,64 +43,112 @@
   const WARN_MS = 3000;
   const FILE_CD_MS = 5000;
   const MAX_UPLOAD_MB = 20;
-  const CD_MIN = 0.5, CD_MAX = 60, CD_DEF = 3;
-  const COMET_MS = 20000;
-  const BLOOD_MS = 30000;
-  const IVENT_KW = '[Event]';
+  const CD_MIN = 0.5, CD_MAX = 60, CD_DEF = 5;
+  const QUOTE_MS = 2 * 60 * 1000;
+  const WAIT_MS = 5 * 60 * 1000;               // ошибка сайта (409/429/503): ждём 5 минут
+  const MAX_WAITS = 6;
 
   const WARN_TEXT = 'Скрипт — неофициальное дополнение к сайту логов. Автор скрипта не несёт ответственности за последствия его использования. Не злоупотребляй массовыми запросами, соблюдай правила сервера и не передавай свой аккаунт посторонним.';
-  const CRASH_TEXT = 'Ой, похоже сломалось, я на всякий случай скачала тебе файл, надеюсь поможет 😢';
   const WELCOME_TXT = 'Буду стараться и дальше улучшать скрипт, спасибо что выбрали наш продукт.\nС уважением, Разработчик CustomLogs!';
+
+  /* ---------- Фразы персонажа ---------- */
+  const PHRASE = {
+    ready: 'Охаешечки, твои файлики готовы 🤍',
+    busy: 'Еще думаю.... ⏳',
+    error: 'ой, что то не так, меня поставили на колени',
+    streak: 'Хозяин, ваш огонек стал другим, проверьте',
+  };
   const QUOTES = [
-    ['Путь в тысячу ли начинается с первого шага.', 'Лао-цзы'],
-    ['Единственный способ делать великие дела — любить то, что ты делаешь.', 'Стив Джобс'],
-    ['Воображение важнее знания.', 'Альберт Эйнштейн'],
-    ['Если вы думаете, что можете, или думаете, что не можете, — вы правы.', 'Генри Форд'],
-    ['Тот, кто хочет, ищет возможности. Тот, кто не хочет, ищет причины.', 'Сократ'],
-    ['Не ошибается тот, кто ничего не делает.', 'Теодор Рузвельт'],
-    ['Делай, что должно, и будь что будет.', 'Лев Толстой'],
-    ['Успех — это способность идти от неудачи к неудаче, не теряя энтузиазма.', 'Уинстон Черчилль'],
+    ['Пока есть цель, дорога никогда не бывает слишком длинной.', 'Макима'],
+    ['Сомневаешься — значит, ещё не выбрал, ради чего идти дальше.', 'Айзен'],
+    ['Если боишься тьмы, то никогда не увидишь, что за ней.', 'Канеки'],
+    ['Силу даёт не оружие, а то, ради кого ты готов стоять до конца.', 'Ребекка'],
+    ['Каждый проигрыш — это просто пауза перед следующей попыткой.', 'Макима'],
+    ['Не отводи взгляд: именно там, где страшно, и спрятан ответ.', 'Канеки'],
+    ['Мир не ждёт, пока ты будешь готов. Начни — и готовность придёт.', 'Айзен'],
+    ['Тот, кто сражается, может проиграть. Тот, кто не сражается, уже проиграл.', 'Ребекка'],
   ];
 
   /* ---------- Персонажи ----------
-     fx — анимация меню и главной: только у Айзена (сакура) и Канеки (кровь). Остальным 'off'. */
+     fx — анимация меню: Айзен — сакура, Канеки — звёздочки, остальные без анимации */
   const CHARS = [
     { id: 'makima', name: 'Макима', short: 'Макима', img: 'https://i.imgur.com/TOxkAtu.png', bg: '#7f1d1d',
-      theme: { accent: '#7f1d1d', panel: '#000000', hover: '#7f1d1d' },
-      logsBg: '', fx: 'off', watermark: '' },
+      theme: { accent: '#7f1d1d', panel: '#000000', hover: '#7f1d1d' }, fx: 'off' },
     { id: 'aizen', name: 'Айзен Соскэ', short: 'Айзен', img: 'https://i.imgur.com/IrDzzcC.png', bg: '#f9a8d4',
-      theme: { accent: '#f472b6', panel: '#000000', hover: '#f472b6' },
-      logsBg: '', fx: 'sakura', watermark: '' },
+      theme: { accent: '#f472b6', panel: '#000000', hover: '#f472b6' }, fx: 'sakura' },
     { id: 'kaneki', name: 'Кен Канеки', short: 'Канеки', img: 'https://i.imgur.com/3PNi6gP.png', bg: '#7f1d1d',
-      theme: { accent: '#ef4444', panel: '#000000', hover: '#ef4444' },
-      logsBg: '', fx: 'off', watermark: '' },
+      theme: { accent: '#ef4444', panel: '#000000', hover: '#ef4444' }, fx: 'stars' },
     { id: 'rebecca', name: 'Ребекка', short: 'Ребекка', img: 'https://usmall.ru/image/1598/08/10/231b6625d9e394c744dc67e03221551d.png', bg: '#166534',
-      theme: { accent: { g: true, c1: '#166534', c2: '#4ade80' }, panel: '#052e16', hover: '#4ade80' },
-      logsBg: '', fx: 'off', watermark: '' },
+      theme: { accent: { g: true, c1: '#166534', c2: '#4ade80' }, panel: '#052e16', hover: '#4ade80' }, fx: 'off' },
   ];
 
-  /* ---------- Роли: два цвета, переливаются между собой ---------- */
-  const POSITIONS = ['Главный Администратор', 'Заместитель ГА', 'Куратор', 'Администратор'];
-  const SELF_POSITIONS = ['Администратор', 'Куратор'];
-  const POS_VER = 2;
-  const ROLE_COLOR = {
-    'Разработчик': ['#FF0000', '#8B0000'],
-    'Главный Администратор': ['#228B22', '#008000'],
-    'Заместитель ГА': ['#7CFC00', '#ADFF2F'],
-    'Куратор': ['#8A2BE2', '#9370DB'],
-    'Администратор': ['#4169E1', '#6495ED'],
-    'Пользователь': ['#9ca3af', '#6b7280'],
+  /* ---------- Администрация (пост с форума, по уровням) ----------
+     Используется для подсветки админов в результатах проверок.
+     [ник, короткое имя, должность] */
+  const ADMIN_STAFF = [
+    { title: 'Руководство сервера', people: [
+      ['Iya_Greys', 'Greys', 'ГА'],
+      ['Britney_Spears', 'Britney', 'Заместитель ГА'],
+      ['Sofia_Kudriavkina', 'Kudriavkina', 'Куратор'],
+      ['Young_Nakamura', 'Nakamura', 'Тех. Куратор'],
+      ['Without_Custom', 'Custom', 'Куратор'],
+    ] },
+    { title: 'Администраторы 4-го уровня', people: [
+      ['Kent_Dairo', 'Dairo', 'ГС НО/Спёрсы/Гл.Шортсмейкер'],
+      ['Artem_Dantis', 'Dantis', 'ГС ГОСС | ЗГС Event Отдела'],
+      ['Dima_Kostrov', 'Kostrov', 'Слеж. за хелперами/Тех.адм./ЗГС Слетов'],
+      ['Dmitry_Limonov', 'Limonov', 'След. ГОС/Гл.ред.группы ВК'],
+      ['Adam_Kingsman', 'adam', 'Администратор'],
+      ['Kseniya_Shelby', 'Shelby', 'ГС ЦА | Event'],
+    ] },
+    { title: 'Администраторы 3-го уровня', people: [
+      ['Amadeus_Mozart', 'A.Mozart', 'ГС Мафия'],
+      ['Denis_Jent', 'Jent', 'ГС СС'],
+      ['Leonid_Kuznetsov', 'Kuznetsov', 'ЗГС СС'],
+      ['Maksim_Lipach', 'Lipach', 'Следящий ЦА'],
+      ['Nikita_Bears', 'Bears', 'Ст. Модератор'],
+      ['Ekaterina_Nikishina', 'Nikishina', 'Мл. Администратор'],
+      ['Joym_Pull', 'Pull', 'Мл.Администратор'],
+    ] },
+    { title: 'Администраторы 2-го уровня', people: [
+      ['Danzik_Avrorov', 'Danzik', 'Хелпер'],
+      ['Alan_Verstappen', 'Verstappen', 'Хелпер'],
+      ['Richard_Limonov', 'Richard', 'Помощник СС'],
+      ['Ulyana_Zakharova', 'Zakharova', 'Хелпер'],
+      ['Artemio_Armstrong', 'Артемио', 'Хелпер'],
+      ['Murga_Moore', 'Moore', 'Хелпер'],
+      ['Volker_Frolov', 'Frolov', 'Хелпер'],
+    ] },
+    { title: 'Администраторы 1-го уровня', people: [
+      ['Ohaksu_Lakshert', 'Lakshert', 'Хелпер'],
+    ] },
+  ];
+
+  /* ---------- Администрация по серверам (вкладка «Администрация») ----------
+     Заполняется так: groups: [{ title: 'Куратор', people: [['Ник_Фамилия', 'Короткое', 'Должность'], ...] }]
+     title группы — это должность; цвет группы берётся по ней, а если у человека должность
+     записана нестандартно, он окрашивается цветом своей группы. */
+  const ADMIN_SERVERS = [
+    { id: '501', title: 'Центральный Округ', groups: [] },
+    { id: '502', title: 'Южный Округ', groups: [] },
+    { id: '503', title: 'Северный Округ', groups: [] },
+    { id: '504', title: 'Восточный Округ', groups: [] },
+    { id: '505', title: 'Западный Округ', groups: [] },
+    { id: '506', title: 'Приморский Округ', groups: [] },
+    { id: '507', title: 'Федеральный', groups: [] },
+    { id: '601', title: 'Москва', groups: [] },
+    { id: '602', title: 'Санкт-Петербург', groups: [] },
+  ];
+  // Цвета должностей в списке администрации
+  const POS_COL = {
+    'главный администратор': '#228B22', 'га': '#228B22',
+    'заместитель га': '#7CFC00', 'зам. га': '#7CFC00', 'зга': '#7CFC00',
+    'куратор': '#8A2BE2',
+    'администратор': '#4169E1',
+    'мл. администратор': '#FFD700', 'мл.администратор': '#FFD700', 'младший администратор': '#FFD700',
+    'хелпер': '#87CEFA',
   };
-  const BASE_TABS = ['home', 'settings', 'filters', 'logs', 'offer', 'update'];
-  const STAFF_TABS = [...BASE_TABS, 'ivent'];
-  const ROLE_ACCESS = {
-    'Пользователь': { tabs: BASE_TABS, filters: ['probiv', 'virt'] },
-    'Администратор': { tabs: STAFF_TABS, filters: ['probiv', 'mech', 'virt'] },
-    'Куратор': { tabs: STAFF_TABS, filters: ['probiv', 'mech', 'virt'] },
-    'Заместитель ГА': { tabs: STAFF_TABS, filters: ['probiv', 'mech', 'virt'] },
-    'Главный Администратор': { tabs: STAFF_TABS, filters: ['probiv', 'mech', 'virt'] },
-    'Разработчик': { tabs: STAFF_TABS, filters: ['probiv', 'mech', 'virt'] },
-  };
+  const posColor = p => POS_COL[String(p || '').toLowerCase().replace(/\s+/g, ' ').trim()] || '';
 
   /* ---------- Списки ---------- */
   const TIERS = [
@@ -114,6 +160,17 @@
     { d: 200, c: '#ef4444', id: 'red', name: 'красный' },
     { d: 365, c: '#ef4444', id: 'grad', name: 'разноцветный' },
   ];
+  const SELF_POSITIONS = ['Администратор', 'Куратор'];
+  const POS_VER = 2;
+  const ROLE_COLOR = {
+    'Разработчик': ['#FF0000', '#8B0000'],
+    'Главный Администратор': ['#228B22', '#008000'],
+    'Заместитель ГА': ['#7CFC00', '#ADFF2F'],
+    'Куратор': ['#8A2BE2', '#9370DB'],
+    'Администратор': ['#4169E1', '#6495ED'],
+    'Пользователь': ['#9ca3af', '#6b7280'],
+  };
+  const filtersFor = role => (role === 'Пользователь' ? ['probiv', 'virt'] : ['probiv', 'mech', 'virt']);
   const LIMITS = [100, 500, 1000];
   const PER_OPTIONS = [100, 200, 500, 1000];
   const SERVERS = [
@@ -130,7 +187,6 @@
     panel: { g: false, c1: '#ffffff', c2: '#e5e7eb' },
     hover: { g: false, c1: '#000000', c2: '#ec4899' },
   };
-  // Стоковый вид: чёрный фон, белый текст, белое наведение
   const STOCK_THEME = {
     accent: { g: false, c1: '#ffffff', c2: '#ffffff' },
     panel: { g: false, c1: '#000000', c2: '#000000' },
@@ -138,11 +194,11 @@
   };
   const THEME_LABELS = { accent: 'Цвет менюшки', panel: 'Фон менюшки', hover: 'Наведение' };
   const FX_TYPES = [
-    ['off', 'Выкл', ''], ['bow', 'Бантики', '🎀'], ['sun', 'Солнце', '☀️'],
-    ['makima', 'Персонаж', ''], ['bolt', 'Молнии', '⚡'], ['snow', 'Снежинки', '❄️'],
-    ['bat', 'Летучие мыши', '🦇'], ['sakura', 'Сакура', '🌸'], ['blood', 'Капли крови', '🩸'],
+    ['off', 'Выкл', ''], ['bow', 'Бантики', '🎀'], ['bolt', 'Молнии', '⚡'],
+    ['snow', 'Снежинки', '❄️'], ['bat', 'Летучие мыши', '🦇'], ['sakura', 'Сакура', '🌸'],
+    ['stars', 'Звёздочки', '✦'],
   ];
-  const FX_EMOJI = { bow: '🎀', sun: '☀️', bolt: '⚡', snow: '❄️', bat: '🦇', sakura: '🌸' };
+  const FX_EMOJI = { bow: '🎀', bolt: '⚡', snow: '❄️', bat: '🦇', sakura: '🌸' };
   const FX_COLORS = [
     ['auto', 'Авто (под фон)'], ['#ffffff', 'Белый'], ['#000000', 'Чёрный'], ['#9ca3af', 'Серый'],
     ['#ef4444', 'Красный'], ['#3b82f6', 'Синий'], ['#8b5cf6', 'Фиолетовый'], ['#ec4899', 'Розовый'],
@@ -157,62 +213,47 @@
     ['auto', 'Продажа авто'], ['biz', 'Продажа бизнеса'], ['acc', 'Продажа аксессуара'],
     ['trans', 'Перевод'], ['lvl', 'Уровень игрока'],
   ];
-  const MSG_ID = { probiv: '#cl-msg-p', mech: '#cl-msg-m', virt: '#cl-msg-v', ivent: '#cl-msg-i' };
-  const KIND_TITLE = { virt: 'Вирты', probiv: 'Пробив', mech: 'Махинации', ivent: 'Ивенты' };
-
-  /* ---------- Подсветка ----------
-     1 IP, 2 деньги, 3 AZ Coins, 4 машины, 5-6 «Администратор» + ник. Числа не подсвечиваются. */
-  const HL_RE = /(\b\d{1,3}(?:\.\d{1,3}){3}\b)|(\d(?:[\d ,]*\d)?\s*(?:руб\.?|денег))|(\bAZ[\s-]?Coins?\b|\bAZ\b)|(т\/с|транспорт\S*|автомоб\S*|машин\S*|\bавто\b|ВАЗ|IVECO|Tesla|Ferrari|Porsche|Mitsubishi|BMW|Mercedes|Lada|Kia|Toyota|Nissan|Mazda|Hyundai|Audi)|(Администратор\s+)([^\s,.:;()\[\]<>]+)/gi;
-  const MONEY_TXT_RE = /\d(?:[\d ,]*\d)?\s*(?:руб\.?|денег|AZ[\s-]?Coins?|AZ\b|\$)/gi;
-  const IP_RE = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
-
-  /* ---------- Разбор ивентов ---------- */
-  const IVENT_ANN_RE = /Проходит\s+мероприятие\s+"([^"]+)"\s+Приз\s+([\d\s.,]+(?:млн|тыс)?)/i;
-  const IVENT_WIN_RE = /Победитель\s+МП\s+"([^"]+)"\s+@?(\S+)/i;
-  const IVENT_ADM_RE = /Администратор\s+(\S+)\s+написал/i;
+  const MSG_ID = { probiv: '#cl-msg-p', mech: '#cl-msg-m', virt: '#cl-msg-v' };
+  const KIND_TITLE = { virt: 'Вирты', probiv: 'Пробив', mech: 'Махинации' };
+  const BRANDS = ['Tesla', 'Ferrari', 'Porsche', 'Mitsubishi', 'BMW', 'Mercedes', 'Lada', 'Kia', 'Toyota', 'Nissan',
+    'Mazda', 'Hyundai', 'Audi', 'IVECO', 'ВАЗ', 'ГАЗ', 'УАЗ', 'Ford', 'Honda', 'Volkswagen', 'Skoda', 'Lexus',
+    'Chevrolet', 'Jeep', 'Subaru', 'Renault', 'Peugeot', 'Opel', 'Volvo', 'Land Rover', 'Jaguar', 'Mini'];
 
   const TRANSFER_RE = /(передал|перевел|отправил|перевод)/i;
   const SALE_RE = /(продал|продажа|продажу)/i;
-  const CAR_RE = /(т\/с|транспорт|автомоб|машин|\bавто\b|ВАЗ|IVECO|Tesla|Ferrari|Porsche|Mitsubishi|BMW|Mercedes|Lada|Kia|Toyota|Nissan|Mazda|Hyundai|Audi)/i;
+  const CAR_RE = new RegExp(`(т\\/с|транспорт|автомоб|машин|\\bавто\\b|${BRANDS.map(b => b.replace(/ /g, '\\s')).join('|')})`, 'i');
   const BIZ_RE = /бизнес/i;
   const ACC_RE = /аксесс/i;
   const EARN_RE = /(получил|заработал|выручк|продал|доход|выигрыш)/i;
   const SPEND_RE = /(потратил|оплатил|заплатил|штраф|купил|отдал|передал|перевел)/i;
+  const IP_RE = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
+  const MONEY_TXT_RE = /\d(?:[\d ,]*\d)?\s*(?:руб\.?|денег|AZ[\s-]?Coins?|AZ\b|\$)/gi;
 
   /* ---------- История версий ---------- */
   const CHANGELOG = [
-    { version: '5.5.0', date: '14.10.2026', global: true, items: [
-      { type: 'Изменено', text: 'Анимация крови стала реалистичнее: капли с потёками и каплей внизу' },
-      { type: 'Изменено', text: 'Градиенты переливаются без стыков: в меню, в кнопках и в ролях' },
-      { type: 'Изменено', text: 'Стоковый вид: чёрный фон, белый текст, белое наведение' },
-      { type: 'Изменено', text: 'Надпись CustomLogs окрашивается цветом менюшки' },
-      { type: 'Изменено', text: 'Роли переливаются двумя цветами каждой роли, без белого блика' },
-      { type: 'Изменено', text: 'Анимации только у Айзена (сакура) и Канеки (кровь); у Макимы и Ребекки их нет' },
-      { type: 'Изменено', text: 'Текст огонька разбит на строки' },
-      { type: 'Исправлено', text: 'Подписи «Сумма от» и «Сумма до» не сливаются с границей карточки' },
-      { type: 'Исправлено', text: 'Дата в списке проверок больше не чёрная на тёмном меню' },
-      { type: 'Добавлено', text: 'Ивенты: список МП за период и ключевое слово (название МП)' },
-      { type: 'Удалено', text: 'Выбор цвета логов убран' },
+    { version: '5.7.0', date: '01.11.2026', global: true, items: [
+      { type: 'Добавлено', text: 'Администрация разделена по серверам: 9 раскрывающихся списков, список по центру' },
+      { type: 'Добавлено', text: 'Сердечко рядом с ником администратора с женским ником' },
+      { type: 'Изменено', text: 'В списке администрации цветом выделена должность, а не ник' },
+      { type: 'Изменено', text: 'Цвета должностей: ГА, зам. ГА, куратор, администратор, мл. администратор, хелпер; нестандартная должность берёт цвет своей группы' },
+      { type: 'Изменено', text: 'Вкладка «Администрация» перемещена под «Главная»' },
+      { type: 'Изменено', text: 'Персонаж на кнопке запуска больше не качается вверх-вниз' },
+      { type: 'Исправлено', text: 'Ошибка запуска: лишняя переменная в конце скрипта прерывала инициализацию' },
     ] },
-    { version: '5.4.0', date: '14.10.2026', items: [
-      { type: 'Добавлено', text: 'Ивенты: объявления МП и победители из логов [Event]' },
-      { type: 'Добавлено', text: 'Фон логов: кнопки «Сбросить» и «Восстановить картинку»' },
-      { type: 'Добавлено', text: 'Надпись на главной для Канеки, капли крови, кометы раз в 20 секунд' },
-      { type: 'Изменено', text: 'Махинатор: фильтры по марке, аксессуару, типу запроса и суммам' },
+    { version: '5.6.0', date: '15.10.2026', global: true, items: [
+      { type: 'Добавлено', text: 'Вкладка «Администрация» со списком по уровням и кнопкой обновления' },
+      { type: 'Изменено', text: 'Админы подсвечиваются в результатах красным' },
+      { type: 'Изменено', text: 'Деньги: получено зелёным, потрачено красным; марка и модель машины жёлтым' },
+      { type: 'Изменено', text: 'ID скина и машины окрашены одинаково, без подсветки обычных цифр' },
+      { type: 'Исправлено', text: 'Скрытие денег больше не прячет суммы в результатах проверки' },
+      { type: 'Добавлено', text: 'Копирование строк ЛКМ: в пробиве, махинаторе и логах, без IP' },
+      { type: 'Изменено', text: 'Махинатор по ключевым словам ищет похожие слова во всей строке' },
+      { type: 'Исправлено', text: 'Проверка продолжается после ошибок сайта: ждёт 5 минут и продолжает' },
+      { type: 'Изменено', text: 'Скрипт без обновления 24 часов перестаёт работать' },
+      { type: 'Изменено', text: 'Фразы персонажа и цитаты каждые 2 минуты' },
     ] },
-    { version: '5.3.0', date: '14.10.2026', items: [
-      { type: 'Добавлено', text: 'Подгонка аватара и баннера: масштаб и сдвиг' },
-      { type: 'Добавлено', text: 'Свой фон меню по ссылке или файлу' },
-      { type: 'Добавлено', text: 'Анимация «Сакура»' },
-    ] },
-    { version: '5.2.0', date: '14.10.2026', items: [
-      { type: 'Добавлено', text: 'Логи: итог найденных строк, подсветка сумм, AZ Coins, машин, IP' },
-      { type: 'Добавлено', text: 'Выборочное скачивание строк или скачивание всех сразу' },
-      { type: 'Добавлено', text: 'Смена своей роли до Куратора, кнопка «Удалить аккаунт»' },
-    ] },
-    { version: '5.1.0', date: '14.10.2026', items: [
-      { type: 'Добавлено', text: 'Фон логов: Стоковый, Кастомный, Чёрный' },
-      { type: 'Изменено', text: 'КД по умолчанию 3 сек, можно задать свой' },
+    { version: '5.5.0', date: '14.10.2026', items: [
+      { type: 'Изменено', text: 'Фон меню блокирует цвета менюшки; стоковый вид' },
     ] },
   ];
 
@@ -222,162 +263,28 @@
     bgUrl: 'cl_bg_url', bgPrev: 'cl_bg_prev', banner: 'cl_banner', blur: 'cl_blur',
     theme: 'cl_theme', ipHide: 'cl_ip_hide', dateHide: 'cl_date_hide', moneyHide: 'cl_money_hide',
     limit: 'cl_limit', limitOn: 'cl_limit_on', accounts: 'cl_accounts', session: 'cl_session',
-    streak: 'cl_streak', updRemote: 'cl_upd_remote', critical: 'cl_critical', outdated: 'cl_outdated',
+    streak: 'cl_streak', tierSeen: 'cl_tier_seen', updRemote: 'cl_upd_remote', outdated: 'cl_outdated',
     autoUpd: 'cl_auto_upd', autoTried: 'cl_auto_tried', lastSeen: 'cl_last_seen',
     perReq: 'cl_per_req', cd: 'cl_cd', cdVer: 'cl_cd_ver',
     saveLogs: 'cl_save_logs', saveFile: 'cl_save_file', allowDl: 'cl_allow_dl',
-    fx: 'cl_fx', jobs: 'cl_jobs', mechF: 'cl_mech_f',
+    fx: 'cl_fx', jobs: 'cl_jobs', mechF: 'cl_mech_f', adminCache: 'cl_admin_cache',
     posVer: 'cl_pos_ver', ownerInit: 'cl_owner_init', roleFix: 'cl_role_fix',
-    char: 'cl_char', charTheme: 'cl_char_theme', btnScale: 'cl_btn_scale',
+    char: 'cl_char', charTheme: 'cl_char_theme', btnScale: 'cl_btn_scale', warnOff: 'cl_warn_off',
   };
   const DEF = {
     btnPos: null, panelPos: null, panelSize: null,
-    menuBg: '', menuBgPrev: '', bgUrl: '', bgPrev: '', banner: 'black', blur: 0,
+    menuBg: '', menuBgPrev: '', bgUrl: '', bgPrev: '', banner: '', blur: 0,
     theme: {}, ipHide: true, dateHide: false, moneyHide: false,
     limit: 100, limitOn: false, accounts: {}, session: null,
-    streak: { last: '', days: 0 }, updRemote: '', critical: false, outdated: null,
+    streak: { last: '', days: 0 }, tierSeen: '', updRemote: '', outdated: null,
     autoUpd: true, autoTried: '', lastSeen: '',
-    perReq: 100, cd: CD_DEF, cdVer: 0,
-    saveLogs: true, saveFile: false, allowDl: true,
+    perReq: 1000, cd: CD_DEF, cdVer: 0,
+    saveLogs: false, saveFile: false, allowDl: false,
     fx: { type: 'snow', count: 10, speed: 10, color: 'auto', size: 100 },
-    jobs: [],
+    jobs: [], adminCache: null,
     mechF: { brand: '', accName: '', type: '', auto: [0, 0], biz: [0, 0], acc: [0, 0], trans: [0, 0], lvl: [0, 0] },
-    posVer: 0, ownerInit: 0, roleFix: 0, char: 'makima', charTheme: true, btnScale: 1,
+    posVer: 0, ownerInit: 0, roleFix: 0, char: 'makima', charTheme: true, btnScale: 1, warnOff: false,
   };
-
-  /* =========================================================
-     УТИЛИТЫ
-     ========================================================= */
-  const cache = {};
-  const cfg = k => (k in cache ? cache[k] : (cache[k] = GM_getValue(KEY[k], DEF[k])));
-  const setCfg = (k, v) => { cache[k] = v; GM_setValue(KEY[k], v); };
-  const getMechF = () => ({ ...DEF.mechF, ...(cfg('mechF') || {}) });
-  const cdSec = () => { const v = Number(cfg('cd')); return v >= CD_MIN && v <= CD_MAX ? v : CD_DEF; };
-  const perReq = () => (PER_OPTIONS.includes(+cfg('perReq')) ? +cfg('perReq') : 100);
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const pad = n => String(n).padStart(2, '0');
-  const fmtSite = d =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const dayDiff = (a, b) => {
-    const [y1, m1, d1] = a.split('-').map(Number);
-    const [y2, m2, d2] = b.split('-').map(Number);
-    return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / DAY_MS);
-  };
-  const parseDT = s => {
-    const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
-    if (!m) return null;
-    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
-    return isNaN(d) ? null : d;
-  };
-  const normDT = s => { const d = parseDT(s); return d ? fmtSite(d) : ''; };
-  const addSec = (s, sec) => { const d = parseDT(s); return d ? fmtSite(new Date(d.getTime() + sec * 1000)) : s; };
-  const weekRange = () => {
-    const n = new Date();
-    return [fmtSite(new Date(n.getTime() - 7 * DAY_MS)), fmtSite(n)];
-  };
-  const fileDate = ms => {
-    const d = new Date(ms);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
-  };
-  const dateTimeRu = ms => {
-    const d = new Date(ms);
-    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  };
-  const serverName = n => (SERVERS.find(s => s[0] === n) || [])[1] || '';
-  const cmpVer = (a, b) => {
-    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
-    for (let i = 0; i < 3; i++) {
-      const d = (pa[i] || 0) - (pb[i] || 0);
-      if (d) return d;
-    }
-    return 0;
-  };
-  const whoOf = a => (a.match(/(?:Игрок|Игроку)\s+(\S+)/) || [])[1] || '?';
-  const parseMoney = t => {
-    const m = t.match(/(\d[\d ,]*)\s*(?:руб|денег)/i);
-    return m ? Number(m[1].replace(/[ ,]/g, '')) || 0 : 0;
-  };
-  const parsePrize = s => {
-    const t = String(s).trim().toLowerCase();
-    const n = parseFloat(t.replace(/[^\d.,]/g, '').replace(/\s/g, '').replace(',', '.')) || 0;
-    if (/млн/.test(t)) return n * 1e6;
-    if (/тыс/.test(t)) return n * 1e3;
-    return n;
-  };
-  const fmtPlain = v => `${Math.round(v).toLocaleString('ru-RU')} руб.`;
-  const fmtDur = sec => {
-    sec = Math.max(0, Math.round(sec));
-    return `${Math.floor(sec / 3600)} ч ${Math.floor((sec % 3600) / 60)} мин ${sec % 60} сек`;
-  };
-  const esc = s => String(s).replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const linkHtml = v => /^https?:\/\//i.test(v)
-    ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : esc(v);
-  const splitKw = s => s.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-  const plural = (n, f) => {
-    const m10 = n % 10, m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return f[0];
-    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return f[1];
-    return f[2];
-  };
-  const isFemale = nick => /(?:а|я|ia|ya)$/i.test(String(nick).split(/[_.\-]/)[0]);
-  const inRange = (amt, r) => (!r[0] || amt >= r[0]) && (!r[1] || amt <= r[1]);
-  const numIn = sel => { const v = q(sel).value.trim(); return v ? Number(v.replace(/[ ,]/g, '')) || 0 : 0; };
-  const charById = id => CHARS.find(c => c.id === id) || CHARS[0];
-  const currentChar = () => charById(cfg('char'));
-  const charImg = c => c.img || 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160" viewBox="0 0 120 160"><rect width="120" height="160" rx="22" fill="${c.bg}"/><text x="60" y="98" font-size="64" text-anchor="middle" fill="#fff" font-family="Arial">${c.short[0]}</text></svg>`);
-
-  const hexLum = hex => {
-    const n = parseInt(String(hex).slice(1), 16);
-    return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
-  };
-  const hexRgba = (hex, a) => {
-    const n = parseInt(String(hex).slice(1), 16);
-    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-  };
-  const mixHex = (a, b, t) => {
-    const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
-    const ch = s => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
-    return '#' + [16, 8, 0].map(s => ch(s).toString(16).padStart(2, '0')).join('');
-  };
-  // Переливание двумя цветами без стыка. Фон 200%, background-position 0%→100% = ровно один период.
-  const loopGrad2 = (c1, c2) =>
-    `linear-gradient(90deg,${c1} 0%,${c2} 25%,${c1} 50%,${c2} 75%,${c1} 100%)`;
-  const roleGrad = name => {
-    const [a, b] = ROLE_COLOR[name] || ROLE_COLOR['Пользователь'];
-    return loopGrad2(a, b);
-  };
-
-  const browserFresh = () => !/(?:^|;\s*)cl_browser=1/.test(document.cookie);
-  const markBrowser = () => { document.cookie = 'cl_browser=1; path=/; SameSite=Lax'; };
-
-  let stopFlag = false;
-  const pause = ms => new Promise(res => {
-    const end = Date.now() + ms;
-    const t = setInterval(() => { if (stopFlag || Date.now() >= end) { clearInterval(t); res(); } }, 200);
-  });
-
-  function makeDrag(el, handle) {
-    let on = false, sx = 0, sy = 0, tx = 0, ty = 0;
-    const apply = () => {
-      el.style.translate = `${tx}px ${ty}px`;
-      const r = el.getBoundingClientRect();
-      let fx = 0, fy = 0;
-      if (r.left < 0) fx = -r.left; else if (r.right > innerWidth) fx = innerWidth - r.right;
-      if (r.top < 0) fy = -r.top; else if (r.bottom > innerHeight) fy = innerHeight - r.bottom;
-      if (fx || fy) { tx += fx; ty += fy; el.style.translate = `${tx}px ${ty}px`; }
-    };
-    handle.style.cursor = 'move';
-    handle.addEventListener('pointerdown', e => {
-      if (e.target.closest('button,.cl-x,input,select,textarea,a')) return;
-      on = true; sx = e.clientX - tx; sy = e.clientY - ty;
-      handle.setPointerCapture(e.pointerId);
-    });
-    handle.addEventListener('pointermove', e => { if (!on) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
-    handle.addEventListener('pointerup', () => { on = false; });
-  }
 
   /* =========================================================
      СТИЛИ
@@ -386,18 +293,15 @@
   :host{--cl-accent:#000;--cl-accent-fill:#000;--cl-title-fill:#000;--cl-panel:#fff;--cl-panel-fill:#fff;
     --cl-hover:#000;--cl-hover-soft:rgba(0,0,0,.13);--cl-text:#14121c;--cl-muted:#5b5670;--cl-head:#0b0a12;
     --cl-field-bg:rgba(0,0,0,.05);--cl-field-text:#14121c;--cl-on-accent:#fff;
-    --cl-ok:#22c55e;--cl-off:#ef4444;--cl-warn:#f59e0b;--cl-ease:cubic-bezier(.16,1,.3,1);--cl-fxc:#000;
-    --cl-star:#fff;--cl-wm:rgba(255,255,255,.16);
-    font-family:'Nunito','Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.55;letter-spacing:.2px;-webkit-font-smoothing:antialiased}
+    --cl-ok:#22c55e;--cl-off:#ef4444;--cl-warn:#f59e0b;--cl-ease:cubic-bezier(.16,1,.3,1);--cl-fxc:#000;--cl-star:#fff;
+    font-family:'Nunito','Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.55;letter-spacing:.2px}
   button,input,select,textarea{font:inherit;color:inherit}
   *{box-sizing:border-box}
-
   @keyframes clLoop{0%{background-position:0% 50%}100%{background-position:100% 50%}}
   @keyframes clPane{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   @keyframes clPulseOk{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}50%{box-shadow:0 0 0 7px rgba(34,197,94,0)}}
   @keyframes clPulseOff{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}50%{box-shadow:0 0 0 7px rgba(239,68,68,0)}}
   @keyframes clPulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,.6)}50%{box-shadow:0 0 0 7px rgba(245,158,11,0)}}
-  @keyframes clBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
   @keyframes clZ{0%{opacity:0;transform:translate(0,0) scale(.6)}30%{opacity:1}100%{opacity:0;transform:translate(14px,-24px) scale(1)}}
   @keyframes clFl1{0%,100%{transform:scale(1,1) skewX(0)}30%{transform:scale(.94,1.08) skewX(-3deg)}60%{transform:scale(1.04,.96) skewX(3deg)}}
   @keyframes clFl2{0%,100%{transform:scale(1,1)}40%{transform:scale(.9,1.12)}70%{transform:scale(1.06,.94)}}
@@ -406,14 +310,16 @@
   @keyframes clHue{from{filter:hue-rotate(0deg)}to{filter:hue-rotate(360deg)}}
   @keyframes clBar{from{width:0}to{width:100%}}
   @keyframes clFallFx{from{transform:translateY(0) rotate(0deg)}to{transform:translateY(780px) rotate(200deg)}}
-  @keyframes clDrip{0%{transform:translateY(-10px) scale(1,.2);opacity:0}8%{transform:translateY(0) scale(1,1);opacity:.95}80%{opacity:.9}100%{transform:translateY(780px) scale(1,1);opacity:0}}
   @keyframes clCometRun{0%{transform:translate3d(0,-60px,0);opacity:0}4%{opacity:1}24%{opacity:0;transform:translate3d(0,320px,0)}100%{opacity:0;transform:translate3d(0,320px,0)}}
   @keyframes clTwinkle{0%,88%,100%{opacity:.35;transform:scale(1)}92%{opacity:1;transform:scale(1.8)}96%{opacity:.6;transform:scale(1.2)}}
+  @keyframes clPop{0%,100%{transform:scale(1)}50%{transform:scale(1.22)}}
+  @keyframes clQuote{0%{opacity:0;transform:translateY(6px)}10%,90%{opacity:1;transform:none}100%{opacity:0}}
 
-  #cl-btn{position:fixed;top:120px;right:24px;cursor:pointer;user-select:none;touch-action:none;transition:transform .35s var(--cl-ease)}
-  #cl-btn:hover{transform:translateY(-2px)}
-  #cl-btn img{display:block;width:auto;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 3px 8px rgba(0,0,0,.6))}
-  #cl-btn.sleep img{animation:clBob 3s ease-in-out infinite;filter:drop-shadow(0 3px 8px rgba(0,0,0,.6)) brightness(.7)}
+  #cl-btn{position:fixed;top:120px;right:24px;cursor:pointer;user-select:none;touch-action:none}
+  #cl-btn img{display:block;width:auto;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 4px 10px rgba(0,0,0,.6));
+    transition:transform .4s var(--cl-ease)}
+  #cl-btn:hover img{transform:scale(1.12)}
+  #cl-btn.sleep img{filter:drop-shadow(0 3px 8px rgba(0,0,0,.6)) brightness(.7)}
   #cl-btn.b-yellow::after,#cl-btn.b-red::after{content:'';position:absolute;top:0;right:0;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 2px #000;animation:clPulseWarn 2s infinite}
   #cl-btn.b-yellow::after{background:var(--cl-warn)}
   #cl-btn.b-red::after{background:var(--cl-off);animation:clPulseOff 2s infinite}
@@ -436,11 +342,11 @@
   .cl-dot.warn{background:var(--cl-warn);animation:clPulseWarn 2s infinite}
   .cl-dot.static{animation:none!important}
 
-  #cl-warn,#cl-upopup,#cl-del{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);
+  #cl-warn,#cl-upopup,#cl-del,#cl-dead{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);
     opacity:0;visibility:hidden;transition:opacity .45s var(--cl-ease),visibility 0s .45s}
-  #cl-warn,#cl-del{z-index:2147483647}
+  #cl-warn,#cl-del,#cl-dead{z-index:2147483647}
   #cl-upopup{z-index:2147483600;background:transparent;backdrop-filter:none;pointer-events:none}
-  #cl-warn.open,#cl-upopup.open,#cl-del.open{opacity:1;visibility:visible;transition:opacity .45s var(--cl-ease),visibility 0s}
+  #cl-warn.open,#cl-upopup.open,#cl-del.open,#cl-dead.open{opacity:1;visibility:visible;transition:opacity .45s var(--cl-ease),visibility 0s}
   #cl-upopup .cl-upbox{pointer-events:auto}
   .cl-box{width:min(460px,92vw);padding:26px;border-radius:18px;background:var(--cl-panel);color:var(--cl-text);
     border:1px solid color-mix(in srgb,var(--cl-accent) 50%,transparent);box-shadow:0 24px 70px rgba(0,0,0,.8)}
@@ -467,11 +373,9 @@
     box-shadow:0 30px 80px rgba(0,0,0,.75);opacity:0;visibility:hidden;transform:translateY(18px) scale(.96);
     transition:opacity .6s var(--cl-ease),transform .7s var(--cl-ease),visibility 0s .7s}
   #cl-panel.open{opacity:1;visibility:visible;transform:none;transition:opacity .5s var(--cl-ease),transform .6s var(--cl-ease),visibility 0s}
-  /* Переливание градиентов: кнопки, вкладки, выбранные пункты, шапка и фон меню */
   #cl-panel.cl-ag .cl-btnp,#cl-panel.cl-ag .cl-mode.act,#cl-panel.cl-ag .cl-subtab.act,#cl-panel.cl-ag .cl-tab.act,
   #cl-panel.cl-ag .cl-seg label:has(input:checked),#cl-panel.cl-ag .fx-chips label:has(input:checked),
-  #cl-panel.cl-ag .cl-sw input:checked,#cl-panel.cl-ag .cl-beta,#cl-panel.cl-ag .cl-tab.upd::after,
-  #cl-panel.cl-ag .cl-ivline{background-size:200% 100%;animation:clLoop 4s linear infinite}
+  #cl-panel.cl-ag .cl-sw input:checked,#cl-panel.cl-ag .cl-beta{background-size:200% 100%;animation:clLoop 4s linear infinite}
   #cl-panel.cl-pg{background-size:200% 100%;animation:clLoop 4s linear infinite}
   .cl-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;z-index:5;touch-action:none;
     background:linear-gradient(135deg,transparent 50%,color-mix(in srgb,var(--cl-accent) 55%,transparent) 50%,color-mix(in srgb,var(--cl-accent) 55%,transparent) 58%,transparent 58%,transparent 70%,color-mix(in srgb,var(--cl-accent) 55%,transparent) 70%,color-mix(in srgb,var(--cl-accent) 55%,transparent) 78%,transparent 78%)}
@@ -481,17 +385,11 @@
   #cl-panel.logged .cl-pane[data-pane=auth]{display:none!important}
   #cl-panel.blocked .cl-tab:not([data-tab=update]),#cl-panel.blocked .cl-profbtn{display:none!important}
   #cl-panel.blocked .cl-pane:not([data-pane=update]){display:none!important}
-  #cl-fx,#cl-wfx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+  #cl-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
   .fxp{position:absolute;top:-50px;opacity:.55;pointer-events:none;animation-name:clFallFx;animation-timing-function:linear;animation-iteration-count:infinite}
   .fxp span{display:block;color:transparent;text-shadow:0 0 0 var(--cl-fxc)}
-  .fxp i{display:block;background:var(--cl-fxc);-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center}
-  /* Капля крови: тонкий потёк сверху и округлая капля внизу */
-  .fxdrop{position:absolute;top:0;left:0;display:block;transform-origin:50% 0}
-  .fxdrop .st{position:absolute;left:50%;top:0;transform:translateX(-50%);border-radius:45% 45% 50% 50%/30% 30% 70% 70%;
-    background:linear-gradient(90deg,#3b0000,#991b1b 35%,#dc2626 50%,#991b1b 65%,#3b0000)}
-  .fxdrop .bl{position:absolute;left:50%;transform:translateX(-50%);border-radius:50%;
-    background:radial-gradient(circle at 35% 30%,#fecaca 0,#dc2626 22%,#7f1d1d 70%,#3b0000 100%);box-shadow:0 0 6px rgba(127,29,29,.55)}
-  .cl-head,.cl-main,#cl-win > .cl-wbody{position:relative;z-index:1}
+  .fxs{position:absolute;width:3px;height:3px;border-radius:50%;background:var(--cl-fxc);box-shadow:0 0 6px 2px var(--cl-fxc);opacity:0;animation:clTwinkle 7s ease-in-out infinite}
+  .cl-head,.cl-main{position:relative;z-index:1}
 
   .cl-head{display:flex;align-items:center;justify-content:space-between;padding:13px 22px;cursor:move;user-select:none;
     background:transparent;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 30%,transparent)}
@@ -499,18 +397,19 @@
   .cl-title b{font-size:16px;font-weight:800;background-image:var(--cl-title-fill);background-size:200% 100%;
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:clLoop 4s linear infinite}
   .cl-title > span{font-size:13px;color:var(--cl-muted)}
-  .cl-beta{font:800 10px/1 'Nunito',sans-serif;letter-spacing:1px;padding:5px 8px;border-radius:6px;font-style:normal;background:var(--cl-accent-fill);color:var(--cl-on-accent)}
+  .cl-beta{font:800 10px/1 'Nunito',sans-serif;letter-spacing:1px;padding:5px 8px;border-radius:6px;background:var(--cl-accent-fill);color:var(--cl-on-accent)}
   .cl-homever{font:700 12px/1 Consolas,monospace;color:var(--cl-muted);padding:5px 8px;border-radius:7px;border:1px solid color-mix(in srgb,var(--cl-accent) 35%,transparent)}
   .cl-x{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--cl-muted);transition:background .3s,color .3s,transform .4s var(--cl-ease)}
   .cl-x:hover{background:var(--cl-hover-soft);color:var(--cl-text);transform:rotate(90deg)}
   .cl-main{flex:1;display:flex;min-height:0}
-  .cl-nav{width:210px;padding:18px 14px;display:flex;flex-direction:column;gap:9px;background:transparent;
-    border-right:1px solid color-mix(in srgb,var(--cl-accent) 18%,transparent);overflow:auto;position:relative;z-index:1}
+  .cl-nav{width:210px;padding:18px 14px;display:flex;flex-direction:column;gap:9px;border-right:1px solid color-mix(in srgb,var(--cl-accent) 18%,transparent);overflow:auto;position:relative;z-index:1}
   .cl-tab{display:flex;align-items:center;gap:11px;padding:10px 13px;border-radius:11px;cursor:pointer;color:var(--cl-muted);font-weight:700;
     transition:background .35s var(--cl-ease),color .35s var(--cl-ease),transform .35s var(--cl-ease)}
-  .cl-tab svg{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .cl-tab svg{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .45s var(--cl-ease)}
   .cl-tab:hover{background:var(--cl-hover-soft);color:var(--cl-text);transform:translateX(3px)}
+  .cl-tab:hover svg{transform:scale(1.35) rotate(-10deg)}
   .cl-tab.act{background:color-mix(in srgb,var(--cl-accent) 22%,transparent);color:var(--cl-text);box-shadow:inset 3px 0 0 var(--cl-accent)}
+  .cl-tab.act svg{animation:clPop 1.6s ease-in-out infinite}
   .cl-tab.upd::after{content:'NEW';margin-left:auto;font:800 10px/1 'Nunito',sans-serif;padding:3px 6px;border-radius:6px;background:var(--cl-warn);color:#111}
   .cl-navend{margin-top:auto}
   .cl-profbtn{position:absolute;left:14px;bottom:14px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:none;cursor:pointer;z-index:2}
@@ -526,24 +425,18 @@
     box-shadow:0 0 6px 2px color-mix(in srgb,var(--cl-star) 55%,transparent);animation:clTwinkle 7s ease-in-out infinite}
   .cl-comet{position:absolute;top:0;width:2px;height:2px;border-radius:50%;background:var(--cl-star);opacity:0;
     box-shadow:0 0 6px 2px color-mix(in srgb,var(--cl-star) 55%,transparent);animation:clCometRun 2.4s linear 1 forwards}
-  .cl-comet::after{content:'';position:absolute;left:0;top:-38px;width:2px;height:38px;border-radius:2px;
-    background:linear-gradient(to top,var(--cl-star),transparent)}
+  .cl-comet::after{content:'';position:absolute;left:0;top:-38px;width:2px;height:38px;border-radius:2px;background:linear-gradient(to top,var(--cl-star),transparent)}
   .cl-hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;position:relative;z-index:1}
   .cl-hero h2{margin:0 0 14px;font-size:36px;font-weight:800;line-height:1.2;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
   .cl-hero h2 em{font-style:normal;color:#fff}
   .cl-hero p{margin:0 0 26px;color:#fff;font-size:17px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
   .cl-status{display:inline-flex;align-items:center;gap:10px;padding:10px 18px;border-radius:999px;max-width:560px;text-align:left;
     background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);font-weight:700;font-size:14px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
-  .cl-foot{text-align:left;color:#fff;font-size:13px;padding-top:14px;letter-spacing:.3px;position:relative;z-index:1;text-shadow:0 1px 3px rgba(0,0,0,.6)}
-  .cl-wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:0;
-    font:800 110px/1 'Nunito','Noto Sans JP',sans-serif;color:var(--cl-wm);user-select:none;opacity:0;transition:opacity 1.4s var(--cl-ease)}
-  .cl-wm.on{opacity:1}
-  .cl-wm img{max-width:60%;max-height:60%;object-fit:contain;opacity:.22}
 
   .cl-profcard{position:relative;overflow:hidden;border-radius:20px;border:1px solid color-mix(in srgb,var(--cl-accent) 25%,transparent);background:var(--cl-field-bg);margin:0 6px 14px}
   .cl-cover{position:absolute;left:0;right:0;top:0;height:200px;background:var(--cl-panel-fill) center/cover no-repeat;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 25%,transparent);z-index:0}
   .cl-gear{position:absolute;top:12px;right:12px;z-index:2;display:flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:800;font-size:13px;
-    background:color-mix(in srgb,var(--cl-panel) 82%,transparent);color:var(--cl-text);border:1px solid color-mix(in srgb,var(--cl-text) 30%,transparent);backdrop-filter:blur(4px);transition:all .3s var(--cl-ease)}
+    background:color-mix(in srgb,var(--cl-panel) 82%,transparent);color:var(--cl-text);border:1px solid color-mix(in srgb,var(--cl-text) 30%,transparent);transition:all .3s var(--cl-ease)}
   .cl-gear:hover{background:var(--cl-hover-soft);transform:translateY(-1px)}
   .cl-gear svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .cl-cbody{position:relative;z-index:1;padding:132px 24px 20px}
@@ -552,7 +445,7 @@
   .cl-nick{font-size:26px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px;color:var(--cl-head);text-shadow:0 1px 6px rgba(0,0,0,.25)}
   .cl-nick.role{background-size:200% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:clLoop 4s linear infinite;text-shadow:none}
   .cl-avl,.cl-avimg{border-radius:50%;flex:0 0 auto;border:4px solid var(--cl-panel);object-fit:cover}
-  .cl-avl{display:flex;align-items:center;justify-content:center;font-weight:800;outline:2px solid color-mix(in srgb,var(--cl-text) 35%,transparent);outline-offset:-2px}
+  .cl-avl{display:flex;align-items:center;justify-content:center;font-weight:800}
   .cl-ring{display:inline-flex;padding:3px;border-radius:50%;background-size:200% 100%;animation:clLoop 3s linear infinite;flex:0 0 auto}
   .cl-ring .cl-avl,.cl-ring .cl-avimg{border-width:0}
   .cl-badge{display:inline-block;margin-top:6px;padding:4px 11px;border-radius:8px;font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
@@ -563,9 +456,9 @@
   .cl-cline span{flex:0 0 70px;color:var(--cl-muted);font-weight:700}
   .cl-cline b{color:var(--cl-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
   .cl-cline a{color:var(--cl-text);text-decoration:underline}
-  .cl-flamewrap{position:relative;display:inline-flex;align-items:center;gap:8px;margin-top:22px;padding:6px 14px 6px 8px;border-radius:14px;cursor:default;
+  .cl-flamewrap{position:relative;display:inline-flex;align-items:center;gap:8px;margin-top:22px;padding:6px 14px 6px 8px;border-radius:14px;
     background:color-mix(in srgb,var(--cl-text) 4%,transparent)}
-  .cl-flamewrap b{font-size:22px;font-weight:800;color:var(--cl-head)}
+  .cl-flamewrap b{font-size:16px;font-weight:800;color:var(--cl-head)}
   .cl-flametip{position:absolute;left:0;bottom:calc(100% + 10px);width:310px;padding:14px 16px;border-radius:14px;z-index:20;
     background:var(--cl-panel);color:var(--cl-text);border:1px solid color-mix(in srgb,var(--cl-accent) 45%,transparent);box-shadow:0 14px 40px rgba(0,0,0,.45);
     opacity:0;visibility:hidden;transform:translateY(6px);transition:opacity .3s var(--cl-ease),transform .3s var(--cl-ease),visibility 0s .3s}
@@ -582,7 +475,6 @@
   .fl-grad .fl-o{animation:clFl1 1.2s ease-in-out infinite,clHue 5s linear infinite}
   .fl-grad .fl-m{animation:clFl2 .9s ease-in-out infinite,clHue 5s linear infinite reverse}
 
-  /* Карточки отступают от границы меню; подписи не прилипают к верху карточки */
   .cl-card{background:color-mix(in srgb,var(--cl-text) 3%,transparent);border:1px solid color-mix(in srgb,var(--cl-accent) 20%,transparent);
     border-radius:16px;padding:14px 18px;margin:14px 6px 0;transition:border-color .45s var(--cl-ease)}
   .cl-card:hover{border-color:color-mix(in srgb,var(--cl-accent) 35%,transparent)}
@@ -595,22 +487,30 @@
   .cl-in::placeholder{color:var(--cl-muted);opacity:.8}
   select.cl-in option{background:var(--cl-panel);color:var(--cl-text)}
   .cl-sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 4px;cursor:pointer;color:var(--cl-text);font-size:15px;font-weight:700}
+  .cl-sw.dis{opacity:.4;pointer-events:none}
   .cl-sw input{appearance:none;-webkit-appearance:none;width:42px;height:23px;border-radius:999px;background:color-mix(in srgb,var(--cl-text) 18%,transparent);
     border:2px solid var(--cl-accent);position:relative;cursor:pointer;transition:background .4s var(--cl-ease);flex:0 0 42px}
   .cl-sw input::after{content:'';position:absolute;top:1px;left:1px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:left .4s var(--cl-ease)}
   .cl-sw input:checked{background:var(--cl-accent-fill)}
   .cl-sw input:checked::after{left:21px}
-  .cl-range{width:100%;accent-color:var(--cl-accent);margin:8px 0 2px}
+  .cl-prop{margin-top:14px}
+  .cl-prophead{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:14px;color:var(--cl-head)}
+  .cl-prophead em{font-style:normal;min-width:60px;text-align:center;padding:4px 11px;border-radius:999px;background:var(--cl-accent-fill);color:var(--cl-on-accent);font-size:13px}
+  .cl-range{-webkit-appearance:none;appearance:none;width:100%;height:8px;border-radius:999px;margin:12px 0 2px;outline:none;cursor:pointer;
+    background:color-mix(in srgb,var(--cl-text) 14%,transparent)}
+  .cl-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--cl-accent-fill);border:3px solid var(--cl-panel);box-shadow:0 2px 8px rgba(0,0,0,.45);cursor:pointer;transition:transform .3s var(--cl-ease)}
+  .cl-range::-webkit-slider-thumb:hover{transform:scale(1.18)}
+  .cl-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--cl-accent);border:3px solid var(--cl-panel);cursor:pointer}
   .cl-seg{display:flex;gap:8px;margin:8px 0 6px;flex-wrap:wrap}
   .cl-seg label{flex:1;min-width:80px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px 8px;border-radius:11px;
     border:1px solid color-mix(in srgb,var(--cl-accent) 30%,transparent);background:var(--cl-field-bg);cursor:pointer;color:var(--cl-text);font-weight:700;transition:all .35s var(--cl-ease)}
-  .cl-seg label:hover{background:var(--cl-hover-soft);border-color:color-mix(in srgb,var(--cl-accent) 60%,transparent)}
+  .cl-seg label:hover{background:var(--cl-hover-soft)}
   .cl-seg input{display:none}
   .cl-seg label:has(input:checked){background:var(--cl-accent-fill);border-color:var(--cl-accent);color:var(--cl-on-accent)}
 
   .cl-btnp{width:100%;margin-top:10px;padding:11px 14px;border:1px solid transparent;border-radius:11px;cursor:pointer;color:var(--cl-on-accent);font-weight:800;font-size:15px;
-    background:var(--cl-accent-fill);display:flex;align-items:center;justify-content:center;text-align:center;
-    transition:background .35s var(--cl-ease),border-color .35s,color .35s,transform .3s var(--cl-ease),box-shadow .35s}
+    background:var(--cl-accent-fill);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2;
+    transition:background .35s var(--cl-ease),border-color .35s,color .35s,transform .3s var(--cl-ease)}
   .cl-btnp:hover{background:var(--cl-hover-soft);border-color:color-mix(in srgb,var(--cl-accent) 45%,transparent);color:var(--cl-text);transform:translateY(-1px)}
   .cl-btnp:active{transform:scale(.98)}
   .cl-btnp:disabled{opacity:.5;cursor:default;transform:none}
@@ -622,9 +522,9 @@
   .cl-row.left{justify-content:flex-start}
   .cl-row .cl-btnp{margin-top:8px}
   .cl-center{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:14px}
-  .cl-center .cl-btnp{width:auto;margin-top:0;min-width:150px}
-  .cl-stop,.cl-res{display:none!important}
-  .cl-stop.on,.cl-res.on{display:flex!important}
+  .cl-center .cl-btnp{width:auto;margin-top:0;min-width:170px;padding:11px 26px}
+  .cl-stop,.cl-res,.cl-pf{display:none!important}
+  .cl-stop.on,.cl-res.on,.cl-pf.on{display:flex!important}
   .cl-auth{max-width:420px;margin:0 auto;padding-top:12px}
   .cl-auth h2{margin:0 0 4px;font-size:24px;font-weight:800;color:var(--cl-head)}
   .cl-auth .cl-hint{margin:0 0 16px;color:var(--cl-muted);font-size:14px}
@@ -637,16 +537,13 @@
   .cl-tsub{display:flex;gap:8px;margin:0 6px 14px;flex-wrap:wrap}
   .cl-subtab{flex:1;min-width:100px;text-align:center;padding:10px 8px;border-radius:11px;cursor:pointer;font-weight:800;color:var(--cl-muted);
     border:1px solid color-mix(in srgb,var(--cl-accent) 25%,transparent);background:var(--cl-field-bg);transition:all .35s var(--cl-ease)}
-  .cl-subtab:hover{background:var(--cl-hover-soft);color:var(--cl-text)}
   .cl-subtab.act{background:var(--cl-accent-fill);border-color:var(--cl-accent);color:var(--cl-on-accent)}
 
   .cl-setrow{display:grid;grid-template-columns:200px 1fr;gap:20px;padding:16px 6px;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 14%,transparent)}
   .cl-setlbl{font-weight:800;color:var(--cl-head);padding-top:8px;font-size:15px}
-  .cl-avbig{width:112px;height:112px;border-radius:50%;overflow:hidden;cursor:pointer;border:2px dashed color-mix(in srgb,var(--cl-accent) 60%,transparent);transition:transform .3s var(--cl-ease)}
-  .cl-avbig:hover{transform:scale(1.04);border-style:solid}
-  .cl-avbig .cl-avl,.cl-avbig .cl-avimg{border:0;outline:0;width:100%;height:100%}
-  .cl-bnwide{width:100%;height:150px;border-radius:14px;overflow:hidden;cursor:pointer;border:2px dashed color-mix(in srgb,var(--cl-accent) 60%,transparent);transition:transform .3s var(--cl-ease)}
-  .cl-bnwide:hover{transform:scale(1.01);border-style:solid}
+  .cl-avbig{width:112px;height:112px;border-radius:50%;overflow:hidden;cursor:pointer;border:2px dashed color-mix(in srgb,var(--cl-accent) 60%,transparent)}
+  .cl-avbig .cl-avl,.cl-avbig .cl-avimg{border:0;width:100%;height:100%}
+  .cl-bnwide{width:100%;height:150px;border-radius:14px;overflow:hidden;cursor:pointer;border:2px dashed color-mix(in srgb,var(--cl-accent) 60%,transparent)}
   .cl-fit{display:grid;gap:6px;margin:10px 0 2px;font-size:13px;color:var(--cl-muted);font-weight:700}
   .cl-fit label{display:grid;gap:4px}
   .cl-fit input{width:100%;accent-color:var(--cl-accent)}
@@ -664,16 +561,18 @@
   .tcards{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:14px 6px 0}
   .tcard{width:230px;padding:26px 18px;border-radius:18px;cursor:pointer;text-align:center;border:1px solid color-mix(in srgb,var(--cl-accent) 25%,transparent);
     background:var(--cl-field-bg);transition:all .4s var(--cl-ease);display:flex;flex-direction:column;align-items:center;gap:12px}
-  .tcard:hover{background:var(--cl-hover-soft);border-color:color-mix(in srgb,var(--cl-accent) 45%,transparent);transform:translateY(-2px)}
-  .tcard svg{width:34px;height:34px;stroke:var(--cl-head);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tcard:hover{background:var(--cl-hover-soft);transform:translateY(-3px)}
+  .tcard svg{width:34px;height:34px;stroke:var(--cl-head);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .45s var(--cl-ease)}
+  .tcard:hover svg{transform:scale(1.25) rotate(-8deg)}
   .tcard b{font-size:17px;font-weight:800;color:var(--cl-head)}
 
   .fcards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;width:100%;max-width:760px;margin:0 auto;padding:0 6px}
   .fcard{padding:26px 14px;border-radius:18px;cursor:pointer;text-align:center;border:1px solid color-mix(in srgb,var(--cl-accent) 25%,transparent);
     background:var(--cl-field-bg);transition:all .4s var(--cl-ease);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
-  .fcard:hover{background:var(--cl-hover-soft);border-color:color-mix(in srgb,var(--cl-accent) 45%,transparent);transform:translateY(-2px)}
+  .fcard:hover{background:var(--cl-hover-soft);transform:translateY(-3px)}
   .fico{width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:34px}
-  .fico svg{width:44px;height:44px;stroke:var(--cl-head);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .fico svg{width:44px;height:44px;stroke:var(--cl-head);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;transition:transform .45s var(--cl-ease)}
+  .fcard:hover .fico svg{transform:scale(1.25) rotate(-8deg)}
   .fcard b{display:block;font-size:17px;font-weight:800;color:var(--cl-head)}
   .cl-modes{display:flex;gap:8px;margin:10px 6px 4px;flex-wrap:wrap}
   .cl-mode{flex:1;min-width:130px;display:flex;align-items:center;justify-content:center;padding:10px 12px;border-radius:12px;cursor:pointer;font-weight:700;color:var(--cl-muted);
@@ -685,51 +584,44 @@
   .th-row{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
   .th-lab{width:70px;color:var(--cl-muted);font-size:13px;font-weight:700}
   .th-sw{display:flex;gap:10px;flex-wrap:wrap}
-  .th-c{width:38px;height:38px;min-width:38px;border-radius:50%;border:2px solid color-mix(in srgb,var(--cl-text) 25%,transparent);cursor:pointer;transition:transform .3s var(--cl-ease);position:relative;overflow:hidden;padding:0;display:inline-block;flex:0 0 38px}
+  .th-c{width:38px;height:38px;min-width:38px;border-radius:50%;border:2px solid color-mix(in srgb,var(--cl-text) 25%,transparent);cursor:pointer;transition:transform .3s var(--cl-ease);position:relative;overflow:hidden;padding:0;display:inline-block}
   .th-c:hover{transform:scale(1.12)}
   .th-c.on{box-shadow:0 0 0 3px var(--cl-panel),0 0 0 5px var(--cl-accent)}
   .th-custom{background:conic-gradient(#ef4444,#facc15,#22c55e,#06b6d4,#3b82f6,#a855f7,#ef4444)}
-  .th-c input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0;border-radius:50%;appearance:none;-webkit-appearance:none;background:none}
-  .th-c input::-webkit-color-swatch-wrapper{padding:0}
-  .th-c input::-webkit-color-swatch{border:0;border-radius:50%}
+  .th-c input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0;border-radius:50%}
   .th-reset{width:auto;margin-top:0;padding:7px 12px;font-size:13px}
+  .th-locked{opacity:.4;pointer-events:none;filter:grayscale(.6)}
   .fx-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .fx-chips label{padding:8px 12px;border-radius:11px;cursor:pointer;font-weight:700;color:var(--cl-text);
     border:1px solid color-mix(in srgb,var(--cl-accent) 28%,transparent);background:var(--cl-field-bg);transition:all .3s var(--cl-ease)}
-  .fx-chips label:hover{background:var(--cl-hover-soft)}
   .fx-chips input{display:none}
   .fx-chips label:has(input:checked){background:var(--cl-accent-fill);border-color:var(--cl-accent);color:var(--cl-on-accent)}
   .chars{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
   .chars label{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 6px;border-radius:12px;cursor:pointer;text-align:center;font-size:13px;font-weight:700;
     border:1px solid color-mix(in srgb,var(--cl-accent) 28%,transparent);background:var(--cl-field-bg);transition:all .3s var(--cl-ease)}
-  .chars label:hover{background:var(--cl-hover-soft)}
   .chars input{display:none}
-  .chars img{height:84px;width:auto;max-width:100%;object-fit:contain;border-radius:8px}
+  .chars img{height:84px;width:auto;max-width:100%;object-fit:contain;border-radius:8px;transition:transform .4s var(--cl-ease)}
+  .chars label:hover img{transform:scale(1.08)}
   .chars label:has(input:checked){border-color:var(--cl-accent);box-shadow:0 0 0 2px var(--cl-accent)}
 
   .cl-offer h2{margin:0 0 6px;font-size:24px;font-weight:800;color:var(--cl-head);text-align:center}
   .cl-offer .cl-hint{margin:0 0 14px;color:var(--cl-muted);font-size:15px;text-align:center}
   .cl-list{margin:0 auto 10px;padding-left:20px;color:var(--cl-text);max-width:440px;font-size:15px}
-  .cl-list li{margin:6px 0}
-  .cl-offer .cl-card{text-align:center}
   .cl-contacts{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:10px}
   .cl-link{display:inline-block;min-width:320px;text-align:center;padding:12px 18px;border-radius:12px;text-decoration:none;
-    color:var(--cl-text);font-weight:800;border:1px solid color-mix(in srgb,var(--cl-accent) 35%,transparent);background:var(--cl-field-bg);transition:all .35s var(--cl-ease)}
-  .cl-link:hover{background:var(--cl-hover-soft);border-color:var(--cl-accent)}
+    color:var(--cl-text);font-weight:800;border:1px solid color-mix(in srgb,var(--cl-accent) 35%,transparent);background:var(--cl-field-bg)}
   .cl-verbig{font-size:26px;font-weight:800;color:var(--cl-head)}
 
   .ver{border-radius:14px;border:1px solid color-mix(in srgb,var(--cl-accent) 22%,transparent);background:var(--cl-field-bg);margin:8px 6px 0;overflow:hidden}
   .ver summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-weight:800;color:var(--cl-head);gap:10px}
   .ver summary::-webkit-details-marker{display:none}
-  .ver summary::after{content:'▾';font-size:18px;color:var(--cl-accent);transition:transform .3s var(--cl-ease)}
-  .ver[open] summary::after{transform:rotate(180deg)}
-  .ver summary .gl{margin-left:8px;padding:2px 8px;border-radius:6px;font-size:11px;background:var(--cl-accent-fill);color:var(--cl-on-accent)}
+  .ver summary::after{content:'▾';font-size:18px;color:var(--cl-accent)}
+  .ver summary small{margin-left:auto;color:var(--cl-muted);font-weight:700;font-size:13px}
   .ver-body{padding:0 16px 12px}
+  .glob{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:7px;font-size:11px;font-weight:800;background:var(--cl-warn);color:#111;vertical-align:middle}
   .ch-item{display:flex;align-items:flex-start;gap:10px;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 10%,transparent);font-size:14px}
-  .ch-item:last-child{border-bottom:0}
   .tag{flex:0 0 auto;font-size:12px;font-weight:800;padding:3px 8px;border-radius:7px;border:1px solid transparent}
   .t-Добавлено{background:rgba(34,197,94,.15);color:#16a34a;border-color:rgba(34,197,94,.35)}
-  .t-Улучшено{background:rgba(59,130,246,.15);color:#2563eb;border-color:rgba(59,130,246,.35)}
   .t-Изменено{background:rgba(250,204,21,.18);color:#a16207;border-color:rgba(250,204,21,.45)}
   .t-Удалено{background:rgba(239,68,68,.15);color:#dc2626;border-color:rgba(239,68,68,.35)}
   .t-Исправлено{background:rgba(168,85,247,.15);color:#9333ea;border-color:rgba(168,85,247,.35)}
@@ -738,24 +630,22 @@
 
   .job{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;margin:10px 6px 0;
     border:1px solid color-mix(in srgb,var(--cl-accent) 22%,transparent);background:var(--cl-field-bg)}
-  .jdate{flex:0 0 130px;font:700 13px/1.4 Consolas,monospace;color:var(--cl-muted);text-align:left}
+  .jdate{flex:0 0 130px;font:700 13px/1.4 Consolas,monospace;color:var(--cl-muted)}
   .job-main{flex:1;min-width:0}
   .job-main b{display:block;color:var(--cl-head);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .job-main span{display:block;color:var(--cl-muted);font-size:13px;margin-top:2px}
   .job-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
   .job-act .cl-btnp{margin-top:0;width:auto;padding:8px 12px}
 
-  .cl-ivgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 6px 0}
-  .cl-ivline{padding:10px 12px;border-radius:12px;background:var(--cl-field-bg);border:1px solid color-mix(in srgb,var(--cl-accent) 22%,transparent)}
-  .cl-ivline b{display:block;color:var(--cl-head);font-size:18px}
-  .cl-ivline span{color:var(--cl-muted);font-size:13px}
-  .cl-ivrow{padding:8px 12px;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 12%,transparent);font-size:14px}
   .ev-card{margin:10px 6px 0;border-radius:14px;border:1px solid color-mix(in srgb,var(--cl-accent) 22%,transparent);background:var(--cl-field-bg);overflow:hidden}
   .ev-sum{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;font-weight:800;color:var(--cl-head)}
   .ev-sum small{color:var(--cl-muted);font-weight:700;font-size:13px}
   .ev-body{padding:4px 16px 12px;color:var(--cl-text);font-size:14px;line-height:1.7}
-
-  .cl-lock{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;min-height:300px}
+  .adm-center{text-align:center;padding-top:2px}
+  .adm-gt{margin:12px 0 4px;font-weight:800;font-size:13px;letter-spacing:.4px;text-transform:uppercase}
+  .adm-p{padding:3px 0;font-size:14px;color:var(--cl-text)}
+  .adm-n{font-weight:800;color:var(--cl-head)}
+  .adm-p b{font-weight:800}
 
   #cl-win{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.97);width:min(1000px,94vw);height:min(640px,86vh);
     display:flex;flex-direction:column;overflow:hidden;color:var(--cl-text);border-radius:18px;background:var(--cl-panel-fill);
@@ -763,38 +653,43 @@
     opacity:0;visibility:hidden;transition:opacity .5s var(--cl-ease),transform .6s var(--cl-ease),visibility 0s .6s}
   #cl-win.open{opacity:1;visibility:visible;transform:translate(-50%,-50%);transition:opacity .45s var(--cl-ease),transform .5s var(--cl-ease),visibility 0s}
   .cl-whead-btns{display:flex;gap:8px;align-items:center}
-  .cl-whead-btns .cl-btnp{margin-top:0}
-  #cl-win .cl-wbody{overflow:auto;flex:1;padding:0 0 14px;font-size:15px;line-height:1.6;color:var(--cl-text)}
+  .cl-whead-btns .cl-btnp{margin-top:0;width:auto}
+  #cl-win .cl-wbody{overflow:auto;flex:1;padding:0 0 14px;font-size:15px;line-height:1.6;color:var(--cl-text);user-select:none}
   .found{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;font-weight:800;color:var(--cl-head);
     border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 30%,transparent);background:var(--cl-field-bg)}
   .found span{font-weight:700;color:var(--cl-muted);font-size:13px}
   .r{display:grid;grid-template-columns:186px 1fr;gap:16px;padding:10px 22px;border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 12%,transparent);transition:background .25s}
   .r:hover{background:var(--cl-hover-soft)}
   .r.sel-able{cursor:pointer}
-  .r.sel{background:color-mix(in srgb,var(--cl-accent) 20%,transparent);box-shadow:inset 3px 0 0 var(--cl-accent)}
+  .r.sel{background:color-mix(in srgb,#3b82f6 28%,transparent);box-shadow:inset 3px 0 0 #3b82f6}
   .d{color:var(--cl-muted);font:13px/1.8 Consolas,monospace;padding-top:1px}
   .t{word-break:break-word;color:var(--cl-text)}
-  .mn{color:#16a34a;font-weight:800}
+  .mn{color:#32CD32;font-weight:800}
+  .sp{color:#FF0000;font-weight:800}
   .az{color:#facc15;font-weight:800}
-  .car{color:#f5a623;font-weight:800}
-  .adm{color:#ef4444;font-weight:800}
+  .car{color:#FFD700;font-weight:800}
+  .sid{color:#FFDEAD;font-weight:800}
+  .adm{color:#FF0000;font-weight:800}
   .ip{color:#fca5a5;opacity:.75;font-weight:700}
-  .plus{color:#16a34a;font-weight:800;margin-left:8px;white-space:nowrap}
-  .minus{color:#dc2626;font-weight:800;margin-left:8px;white-space:nowrap}
+  .nk{color:var(--cl-head);font-weight:800}
+  .plus{color:#32CD32;font-weight:800;margin-left:8px;white-space:nowrap}
+  .minus{color:#FF0000;font-weight:800;margin-left:8px;white-space:nowrap}
   .sec{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:11px 22px;
     font-weight:800;color:var(--cl-head);background:var(--cl-panel-fill);border-bottom:1px solid color-mix(in srgb,var(--cl-accent) 30%,transparent)}
   .sec i{font-style:normal;color:var(--cl-muted);font-weight:700}
   .info{padding:26px 22px;color:var(--cl-muted);text-align:center}
+  .note{padding:10px 22px;color:var(--cl-muted);font-size:13px;text-align:center}
   .sum{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 22px}
   .sum div{border-radius:14px;padding:14px 16px;border:1px solid}
-  .sum div:nth-child(1){background:rgba(34,197,94,.1);border-color:rgba(34,197,94,.4)}
-  .sum div:nth-child(2){background:rgba(239,68,68,.1);border-color:rgba(239,68,68,.4)}
+  .sum div:nth-child(1){background:rgba(50,205,50,.1);border-color:rgba(50,205,50,.45)}
+  .sum div:nth-child(2){background:rgba(255,0,0,.08);border-color:rgba(255,0,0,.4)}
   .sum div:nth-child(3){background:rgba(250,204,21,.1);border-color:rgba(250,204,21,.45)}
   .sum span{display:block;color:var(--cl-muted);font-size:14px}
   .sum b{font-size:22px;font-weight:800}
-  .sum .earn{color:#16a34a}
-  .sum .spend{color:#dc2626}
+  .sum .earn{color:#32CD32}
+  .sum .spend{color:#FF0000}
   .sum .diff{color:#ca8a04}
+  .cl-deadtxt{font-size:15px;line-height:1.6;color:var(--cl-text);margin:0 0 12px}
   `;
 
   const ICON = {
@@ -802,7 +697,7 @@
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     logs: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>',
-    spark: '<svg viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg>',
+    users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c3 0 5 1.6 5 4.5"/></svg>',
     chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>',
     dollar: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.5 9a2.5 2.5 0 0 0-2.5-1.5c-1.4 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2A2.5 2.5 0 0 1 9.5 15M12 6v1.5M12 16.5V18"/></svg>',
@@ -814,9 +709,194 @@
     film: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>',
     chain: '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>',
   };
+/* =========================================================
+     УТИЛИТЫ
+     ========================================================= */
+  const cache = {};
+  const cfg = k => (k in cache ? cache[k] : (cache[k] = GM_getValue(KEY[k], DEF[k])));
+  const setCfg = (k, v) => { cache[k] = v; GM_setValue(KEY[k], v); };
+  // Общее сохранение: файлы сохраняются и в скрипте, и на ПК; отдельные тумблеры при этом выключены
+  const logOn = () => !!(cfg('allowDl') || cfg('saveLogs'));
+  const pcOn = () => !!(cfg('allowDl') || cfg('saveFile'));
+  const getMechF = () => ({ ...DEF.mechF, ...(cfg('mechF') || {}) });
+  const cdSec = () => { const v = Number(cfg('cd')); return v >= CD_MIN && v <= CD_MAX ? v : CD_DEF; };
+  const perReq = () => (PER_OPTIONS.includes(+cfg('perReq')) ? +cfg('perReq') : 1000);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const pad = n => String(n).padStart(2, '0');
+  const fmtSite = d =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dayDiff = (a, b) => {
+    const [y1, m1, d1] = a.split('-').map(Number);
+    const [y2, m2, d2] = b.split('-').map(Number);
+    return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / DAY_MS);
+  };
+  const parseDT = s => {
+    const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m) return null;
+    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    return isNaN(d) ? null : d;
+  };
+  const normDT = s => { const d = parseDT(s); return d ? fmtSite(d) : ''; };
+  const addSec = (s, sec) => { const d = parseDT(s); return d ? fmtSite(new Date(d.getTime() + sec * 1000)) : s; };
+  // Неделя по умолчанию: с 00:00:00 семи дней назад до 00:00:00 сегодня
+  const weekRange = () => {
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    return [fmtSite(new Date(t.getTime() - 7 * DAY_MS)), fmtSite(t)];
+  };
+  const fileDate = ms => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+  };
+  const dateTimeRu = ms => {
+    const d = new Date(ms);
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  const serverName = n => (SERVERS.find(s => s[0] === n) || [])[1] || '';
+  const cmpVer = (a, b) => {
+    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  const whoOf = a => (a.match(/(?:Игрок|Игроку)\s+(\S+)/) || [])[1] || '?';
+  const parseMoney = t => {
+    const m = t.match(/(\d[\d ,]*)\s*(?:руб|денег)/i);
+    return m ? Number(m[1].replace(/[ ,]/g, '')) || 0 : 0;
+  };
+  const fmtPlain = v => `${Math.round(v).toLocaleString('ru-RU')} руб.`;
+  const fmtDur = sec => {
+    sec = Math.max(0, Math.round(sec));
+    return `${Math.floor(sec / 3600)} ч ${Math.floor((sec % 3600) / 60)} мин ${sec % 60} сек`;
+  };
+  const esc = s => String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const linkHtml = v => /^https?:\/\//i.test(v)
+    ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : esc(v);
+  const splitKw = s => s.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const plural = (n, f) => {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return f[0];
+    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return f[1];
+    return f[2];
+  };
+  // Женский ник: имя (часть до первого «_», «.» или «-») оканчивается на а/я/ia/ya
+  const isFemale = nick => /(?:а|я|ia|ya|a)$/i.test(String(nick).split(/[_.\-]/)[0]);
+  const inRange = (amt, r) => (!r[0] || amt >= r[0]) && (!r[1] || amt <= r[1]);
+  const numIn = sel => { const v = q(sel).value.trim(); return v ? Number(v.replace(/[ ,]/g, '')) || 0 : 0; };
+  const charById = id => CHARS.find(c => c.id === id) || CHARS[0];
+  const currentChar = () => charById(cfg('char'));
+  const charImg = c => c.img;
+  const hexLum = hex => {
+    const n = parseInt(String(hex).slice(1), 16);
+    return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  };
+  const hexRgba = (hex, a) => {
+    const n = parseInt(String(hex).slice(1), 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  };
+  const mixHex = (a, b, t) => {
+    const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+    const ch = s => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
+    return '#' + [16, 8, 0].map(s => ch(s).toString(16).padStart(2, '0')).join('');
+  };
+  // Переливание без стыка: фон 200%, движение 0%→100% = один полный период
+  const loopGrad2 = (c1, c2) => `linear-gradient(90deg,${c1} 0%,${c2} 25%,${c1} 50%,${c2} 75%,${c1} 100%)`;
+  const roleGrad = name => {
+    const [a, b] = ROLE_COLOR[name] || ROLE_COLOR['Пользователь'];
+    return loopGrad2(a, b);
+  };
+  const browserFresh = () => !/(?:^|;\s*)cl_browser=1/.test(document.cookie);
+  const markBrowser = () => { document.cookie = 'cl_browser=1; path=/; SameSite=Lax'; };
+
+  let stopFlag = false;
+  const pause = ms => new Promise(res => {
+    const end = Date.now() + ms;
+    const t = setInterval(() => { if (stopFlag || Date.now() >= end) { clearInterval(t); res(); } }, 200);
+  });
+
+  // Расстояние Левенштейна для опечаток в ключевых словах
+  function lev(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[n];
+  }
+  // Ключевое слово находит формы слова и опечатки: «бочка» — «бочки», «бочкой», «бочку»
+  const kwStem = k => (k.length <= 4 ? k : k.slice(0, k.length - 2));
+  function fuzzyHit(low, kws) {
+    const toks = low.split(/[^A-Za-zА-Яа-яЁё0-9]+/).filter(Boolean);
+    return kws.some(k => toks.some(t => t.startsWith(kwStem(k)) || (k.length > 3 && lev(t, k) <= (k.length > 6 ? 2 : 1))));
+  }
+
+  function makeDrag(el, handle) {
+    let on = false, sx = 0, sy = 0, tx = 0, ty = 0;
+    const apply = () => {
+      el.style.translate = `${tx}px ${ty}px`;
+      const r = el.getBoundingClientRect();
+      let fx = 0, fy = 0;
+      if (r.left < 0) fx = -r.left; else if (r.right > innerWidth) fx = innerWidth - r.right;
+      if (r.top < 0) fy = -r.top; else if (r.bottom > innerHeight) fy = innerHeight - r.bottom;
+      if (fx || fy) { tx += fx; ty += fy; el.style.translate = `${tx}px ${ty}px`; }
+    };
+    handle.style.cursor = 'move';
+    handle.addEventListener('pointerdown', e => {
+      if (e.target.closest('button,.cl-x,input,select,textarea,a')) return;
+      on = true; sx = e.clientX - tx; sy = e.clientY - ty;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', e => { if (!on) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
+    handle.addEventListener('pointerup', () => { on = false; });
+  }
 
   /* =========================================================
-     САЙТ: оформление логов
+     АДМИНИСТРАЦИЯ: подсветка в результатах
+     ========================================================= */
+  // Для подсветки в результатах берём встроенный список, списки по серверам и список с форума
+  function allAdmins() {
+    const out = [];
+    ADMIN_STAFF.forEach(g => g.people.forEach(p => out.push(p)));
+    ADMIN_SERVERS.forEach(s => s.groups.forEach(g => g.people.forEach(p => out.push(p))));
+    const c = cfg('adminCache');
+    if (c && c.length) c.forEach(g => g.people.forEach(p => out.push(p)));
+    return out;
+  }
+  const W = 'A-Za-zА-Яа-яЁё0-9_';
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Регулярка подсветки строится заново: ники админов, марки, ID, деньги и т.д.
+  let HL_CACHE = null;
+  function hlRe() {
+    if (HL_CACHE) return HL_CACHE;
+    const names = new Set();
+    allAdmins().forEach(p => { names.add(p[0]); names.add(p[1]); });
+    const admList = [...names].sort((a, b) => b.length - a.length).map(escRe).join('|') || '(?!)';
+    const brands = BRANDS.map(b => escRe(b).replace(/ /g, '\\s+')).join('|');
+    const src =
+      `(\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b)` +                                 // 1 IP
+      `|(\\d(?:[\\d ,]*\\d)?\\s*(?:руб\\.?|денег))` +                          // 2 деньги
+      `|((?<![${W}])AZ(?:[\\s-]?Coins?)?(?![${W}]))` +                          // 3 AZ Coins
+      `|(\\((?:ID|id):\\s*\\d+\\))` +                                          // 4 ID скина и машины
+      `|((?<![${W}])(?:${admList})(?![${W}]))` +                                // 5 администратор по нику
+      `|((?<![${W}])(?:${brands})(?![${W}])(?:\\s+[A-Za-zА-Яа-я]{0,4}\\d[\\w-]*)*)` + // 6 марка и модель
+      `|(Администратор\\s+)([^\\s,.:;()\\[\\]<>]+)`;                             // 7-8 Администратор ник
+    HL_CACHE = new RegExp(src, 'gi');
+    return HL_CACHE;
+  }
+  function resetHl() { HL_CACHE = null; }
+
+  /* =========================================================
+     САЙТ: оформление логов (только после входа и если не обновлён)
      ========================================================= */
   const siteStyle = document.createElement('style');
   siteStyle.id = 'cl-site';
@@ -849,14 +929,10 @@
       'form.filter .form-control', 'form.filter .form-select',
       '.js_toolbar input', '.js_toolbar select', '.js_toolbar .form-select',
       '.select2-container', '.select2-container--default .select2-selection',
-      '.select2-container--default .select2-selection--single',
-      '.select2-container--default .select2-selection--multiple',
       '.select2-selection__rendered', '.select2-selection__arrow', '.select2-search__field',
     ].map(s => `body.cl-bg-on ${s}`).join(',\n');
     const codeRule = CODE_SELS.map(s => `body.cl-bg-on ${s}`).join(',\n') +
-      ` { background: #000 !important; background-color: #000 !important; color: #fff !important;
-        -webkit-text-fill-color: #fff !important; border: 1px solid #fff !important; box-shadow: none !important; }`;
-
+      ' { background: #000 !important; background-color: #000 !important; color: #fff !important; -webkit-text-fill-color: #fff !important; border: 1px solid #fff !important; box-shadow: none !important; }';
     let css = `
       html:has(body.cl-bg-on), body.cl-bg-on, body.cl-bg-on html { background: transparent !important; }
       body.cl-bg-on :is(div,section,nav,main,table,thead,tbody,tr,td,th,.card,.card-body,.navbar,.app-sidebar,
@@ -867,10 +943,7 @@
         background: transparent !important; background-color: transparent !important; background-image: none !important;
         -webkit-appearance: none !important; appearance: none !important;
         color: #fff !important; -webkit-text-fill-color: #fff !important;
-        border: 1px solid rgba(255,255,255,.35) !important; box-shadow: none !important; border-radius: 4px !important;
-      }
-      body.cl-bg-on .select2-container, body.cl-bg-on .select2-selection__rendered,
-      body.cl-bg-on .select2-selection__arrow, body.cl-bg-on .select2-search__field { border: none !important; box-shadow: none !important; }
+        border: 1px solid rgba(255,255,255,.35) !important; box-shadow: none !important; border-radius: 4px !important; }
       body.cl-bg-on .select2-dropdown { background: #1b1530 !important; }
       body.cl-bg-on .select2-results__option { background: transparent !important; color: #fff !important; }
       body.cl-bg-on form.filter option, body.cl-bg-on select option { background: #1b1530 !important; color: #fff !important; }
@@ -880,14 +953,12 @@
       body.cl-bg-on .pagination .page-item.active .page-link, body.cl-bg-on .pagination .page-item.active > span {
         background-color: #c0392b !important; border-color: #c0392b !important; color: #fff !important; }
       body.cl-ip-hide [data-cl-ip] { filter: blur(6px) !important; }
-      body.cl-ip-hide [data-cl-ip], body.cl-ip-hide [data-cl-ip] * {
-        pointer-events: none !important; user-select: none !important; cursor: default !important; }
+      body.cl-ip-hide [data-cl-ip], body.cl-ip-hide [data-cl-ip] * { pointer-events: none !important; user-select: none !important; cursor: default !important; }
       ${codeRule}`;
     if (idx) {
       if (idx.money) css += `body.cl-money-hide table tr > :nth-child(${idx.money}) { display: none !important; }`;
       if (idx.date) css += `body.cl-date-hide table tr > :nth-child(${idx.date}) { display: none !important; }`;
-      if (idx.ip) css += `body.cl-ip-hide table tr > :nth-child(${idx.ip}), body.cl-ip-hide table tr > :nth-child(${idx.ip}) * {
-        pointer-events: none !important; user-select: none !important; cursor: default !important; }`;
+      if (idx.ip) css += `body.cl-ip-hide table tr > :nth-child(${idx.ip}) { pointer-events: none !important; user-select: none !important; }`;
     }
     return css;
   }
@@ -911,7 +982,6 @@
     }));
     if (!n) cells.forEach(c => c.setAttribute('data-cl-ip', '1'));
   }
-
   function bgMode() {
     if (!working()) return '';
     const b = cfg('banner');
@@ -926,12 +996,12 @@
   }
   function syncSite(force) {
     syncBody();
-    const idx = colIdx();
+    const idx = working() ? colIdx() : null;
     curIdx = idx;
     const key = idx ? `${idx.ip}|${idx.money}|${idx.date}` : '';
     if (force || key !== lastIdx) {
       lastIdx = key;
-      siteStyle.textContent = buildSiteCss(idx);
+      siteStyle.textContent = working() ? buildSiteCss(idx) : '';
     }
     markIp(idx);
   }
@@ -941,7 +1011,7 @@
   bgHost.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none;display:none';
   document.body.appendChild(bgHost);
   const bgRoot = bgHost.attachShadow({ mode: 'open' });
-  bgRoot.innerHTML = `<div id="layer" style="position:fixed;inset:-20px;background-size:cover;background-position:center;background-repeat:no-repeat;will-change:filter"></div>`;
+  bgRoot.innerHTML = '<div id="layer" style="position:fixed;inset:-20px;background-size:cover;background-position:center;background-repeat:no-repeat;will-change:filter"></div>';
 
   function applyBg() {
     const m = bgMode();
@@ -952,7 +1022,6 @@
     bgHost.style.display = m ? 'block' : 'none';
     syncSite(true);
   }
-
   document.addEventListener('click', e => {
     if (!working() || !cfg('ipHide') || !curIdx || !curIdx.ip) return;
     const td = e.target.closest && e.target.closest('td,th');
@@ -974,10 +1043,42 @@
   const qa = (s, r = ui) => [...r.querySelectorAll(s)];
 
   let panel, btn, bubble, sayTimer = null, pending = null, sleeping = false, doneBadge = false;
-  let busy = false, chain = false, curKind = 'probiv', pMode = 'nick', typeOpts = [];
+  let busy = false, curKind = 'probiv', pMode = 'nick', typeOpts = [];
   let shownJob = null, selSet = new Set(), fileLoading = false, tabToken = 0, logsKind = 'virt';
-  let flameUid = 0, homeTimers = [], syncTimer = null;
-  const isBusy = () => busy || chain;
+  let flameUid = 0, quoteTimer = null, syncTimer = null;
+  const isBusy = () => busy;
+
+  const prop = (id, label, min, max, step, val, unit = '') =>
+    `<div class="cl-prop"><div class="cl-prophead"><span>${label}</span><em id="${id}v">${val}${unit}</em></div>` +
+    `<input class="cl-range" type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"></div>`;
+  const setRange = (id, unit, v) => {
+    const el = q('#' + id);
+    if (!el) return;
+    el.value = v;
+    q('#' + id + 'v').textContent = v + unit;
+  };
+  const bindRange = (id, unit, fn) => {
+    const el = q('#' + id);
+    el.addEventListener('input', () => {
+      q('#' + id + 'v').textContent = el.value + unit;
+      fn(+el.value);
+    });
+  };
+
+  /* =========================================================
+     ОБНОВЛЕНИЯ: состояние «не работает» через 24 часа
+     ========================================================= */
+  function updState() {
+    const remote = cfg('updRemote');
+    const outdated = !!remote && cmpVer(remote, VERSION_NUM) > 0;
+    if (!outdated) return { remote, outdated: false, dead: false, red: false };
+    const rec = cfg('outdated');
+    const since = rec && rec.ver === remote ? rec.since : Date.now();
+    const age = Date.now() - since;
+    return { remote, outdated: true, dead: age >= UPD_BLOCK_MS, red: age >= UPD_BLOCK_MS, since };
+  }
+  // Скрипт работает только для вошедшего пользователя и только при актуальной версии
+  function working() { return isLogged() && !updState().dead; }
 
   /* =========================================================
      ТЕМА
@@ -993,7 +1094,6 @@
     return out;
   }
   const fillOf = t => (t.g ? loopGrad2(t.c1, t.c2) : t.c1);
-
   function applyTheme() {
     const t = getTheme();
     const panelLight = hexLum(t.panel.c1) > 0.6;
@@ -1015,14 +1115,11 @@
     set('--cl-star', panelLight ? '#000000' : '#ffffff');
     const fc = (cfg('fx') || DEF.fx).color || 'auto';
     set('--cl-fxc', fc === 'auto' ? (panelLight ? '#000000' : '#ffffff') : fc);
-    if (panel) {
-      panel.classList.toggle('cl-ag', !!(t.accent.g || t.hover.g));
-      panel.classList.toggle('cl-pg', !!t.panel.g && !cfg('menuBg'));
-    }
+    if (panel) panel.classList.toggle('cl-ag', !!(t.accent.g || t.hover.g));
     applyMenuBg();
     if (q('#cl-profbtn')) renderProfile();
   }
-
+  // Свой фон меню: цвет и фон менюшки блокируются, надписи белые
   function applyMenuBg() {
     if (!panel) return;
     const u = cfg('menuBg');
@@ -1030,13 +1127,18 @@
     panel.style.backgroundSize = u ? 'cover' : '';
     panel.style.backgroundPosition = u ? 'center' : '';
     panel.classList.toggle('cl-pg', !u && !!getTheme().panel.g);
+    if (u) {
+      uiHost.style.setProperty('--cl-text', '#ffffff');
+      uiHost.style.setProperty('--cl-head', '#ffffff');
+      uiHost.style.setProperty('--cl-muted', '#e5e7eb');
+    }
+    qa('.th-sec[data-key="accent"],.th-sec[data-key="panel"]').forEach(s => s.classList.toggle('th-locked', !!u));
   }
   function saveTheme(patch) {
     setCfg('theme', { ...getTheme(), ...patch });
     applyTheme();
   }
   const toTh = v => (typeof v === 'string' ? { g: false, c1: v, c2: v } : { ...v });
-
   function renderThemeSecs() {
     const t = getTheme();
     qa('.th-sec[data-key]').forEach(sec => {
@@ -1045,10 +1147,10 @@
       if (grad) grad.checked = !!v.g;
       let html;
       if (v.g) {
-        html = `<div class="th-row"><span class="th-lab">Цвета</span><div class="th-sw">` + [1, 2].map(slot => {
+        html = '<div class="th-row"><span class="th-lab">Цвета</span><div class="th-sw">' + [1, 2].map(slot => {
           const cur = slot === 1 ? v.c1 : v.c2;
           return `<label class="th-c" style="background:${cur}"><input type="color" class="th-picker" data-key="${key}" data-slot="${slot}" value="${cur}"></label>`;
-        }).join('') + `</div></div>`;
+        }).join('') + '</div></div>';
       } else {
         const cur = (v.c1 || '').toLowerCase();
         html = `<div class="th-row"><span class="th-lab">Цвет</span><div class="th-sw">${PALETTE.map(([n, c]) =>
@@ -1065,31 +1167,21 @@
   }
 
   /* =========================================================
-     АНИМАЦИИ, ГЛАВНАЯ, ПЕРСОНАЖИ
+     АНИМАЦИИ, ГЛАВНАЯ, ПЕРСОНАЖ, ФРАЗЫ
      ========================================================= */
   function buildFx(fx, sc) {
     let html = '';
-    const img = fx.type === 'makima' ? charImg(currentChar()) : '';
     for (let i = 0; i < fx.count; i++) {
       const left = Math.random() * 100;
       const size = (14 + Math.random() * 12) * sc;
       const dur = fx.speed * (0.8 + Math.random() * 0.4);
       const delay = -Math.random() * fx.speed;
-      let inner, extra = '';
-      if (fx.type === 'makima') {
-        inner = `<i style="width:${size + 12}px;height:${(size + 12) * 1.3}px;-webkit-mask-image:url('${img}');mask-image:url('${img}')"></i>`;
-      } else if (fx.type === 'blood') {
-        const w = Math.max(4, (5 + Math.random() * 4) * sc);
-        const h = (36 + Math.random() * 46) * sc;
-        const bulb = w * 1.2;
-        extra = 'animation-name:clDrip;';
-        inner = `<span class="fxdrop" style="width:${w}px;height:${h}px">` +
-          `<i class="st" style="width:${w * 0.6}px;height:${h - w * 0.8}px"></i>` +
-          `<i class="bl" style="width:${bulb}px;height:${bulb}px;top:${h - bulb}px"></i></span>`;
-      } else {
-        inner = `<span style="font-size:${size}px">${FX_EMOJI[fx.type] || '❄️'}</span>`;
+      if (fx.type === 'stars') {
+        const s = (2 + Math.random() * 3) * sc;
+        html += `<div class="fxs" style="left:${(Math.random() * 100).toFixed(1)}%;top:${(Math.random() * 100).toFixed(1)}%;width:${s}px;height:${s}px;animation-duration:${(5 + Math.random() * 6).toFixed(1)}s;animation-delay:${(-Math.random() * 7).toFixed(1)}s"></div>`;
+        continue;
       }
-      html += `<div class="fxp" style="left:${left}%;animation-duration:${dur}s;animation-delay:${delay}s;${extra}">${inner}</div>`;
+      html += `<div class="fxp" style="left:${left}%;animation-duration:${dur}s;animation-delay:${delay}s"><span style="font-size:${size}px">${FX_EMOJI[fx.type] || '❄️'}</span></div>`;
     }
     return html;
   }
@@ -1098,9 +1190,9 @@
     if (!FX_TYPES.some(f => f[0] === fx.type)) fx.type = 'snow';
     applyTheme();
     const html = fx.type === 'off' ? '' : buildFx(fx, (fx.size || 100) / 100);
-    ['#cl-fx', '#cl-wfx'].forEach(id => { const b = q(id); if (b) b.innerHTML = html; });
+    const b = q('#cl-fx');
+    if (b) b.innerHTML = html;
   }
-
   function renderHomeStars() {
     const box = q('#cl-stars');
     if (!box) return;
@@ -1118,46 +1210,20 @@
     box.appendChild(c);
     setTimeout(() => c.remove(), 2600);
   }
-  function renderWatermark() {
-    const box = q('#cl-wm');
-    if (!box) return;
-    const c = currentChar();
-    box.classList.remove('on');
-    if (!c.watermark && !c.watermarkImg) { box.innerHTML = ''; return; }
-    box.innerHTML = c.watermarkImg ? `<img src="${esc(c.watermarkImg)}" alt="">` : esc(c.watermark);
-  }
-  function startHomeTimers() {
-    homeTimers.forEach(clearInterval);
-    homeTimers = [
-      setInterval(spawnComet, COMET_MS),
-      setInterval(() => {
-        const box = q('#cl-wm');
-        if (!box || !box.innerHTML) return;
-        box.classList.add('on');
-        setTimeout(() => box.classList.remove('on'), 6000);
-      }, BLOOD_MS),
-    ];
-  }
-
-  // Анимация берётся от персонажа: Айзен — сакура, Канеки — кровь, остальные — без анимации
+  // Оформление персонажа: цвета меню; анимация идёт от персонажа
   function applyCharTheme(c) {
     saveTheme({ accent: toTh(c.theme.accent), panel: toTh(c.theme.panel), hover: toTh(c.theme.hover) });
-    if (c.logsBg) setCfg('banner', c.logsBg);
-    setCfg('fx', { ...cfg('fx'), type: c.fx || 'off' });
-    applyBg();
+    setCfg('fx', { ...cfg('fx'), type: c.fx === 'sakura' ? 'sakura' : c.fx === 'stars' ? 'stars' : 'off' });
     renderFx();
     renderThemeSecs();
-    renderBgPreview();
-    renderWatermark();
   }
 
   const DOT = { ok: 'ok', warn: 'warn', red: 'off' };
   const btnSize = () => ({ w: btn.offsetWidth || 56, h: btn.offsetHeight || 84 });
   function applyChar() {
-    const c = currentChar();
     const img = q('#cl-char');
-    img.src = charImg(c);
-    img.style.height = Math.round(84 * clamp(+cfg('btnScale') || 1, 0.4, 1.6)) + 'px';
+    img.src = charImg(currentChar());
+    img.style.height = Math.round(84 * clamp(+cfg('btnScale') || 1, 0.4, 2.5)) + 'px';
   }
   function placeBubble() {
     const r = btn.getBoundingClientRect();
@@ -1184,8 +1250,8 @@
     if (q('#cl-warn').classList.contains('open')) pending = fn;
     else fn();
   }
-  const newbieText = () => `Охае, ты новенький видимо, я ${currentChar().short}, приятно познакомиться.\nРасполагайся, настраивай скрипт под себя и приступай к работе\nХорошей тебе работы`;
   const greetText = nick => `Охае, ${nick}\nТы снова решил поработать, похвально\nУдачи тебе`;
+  const newbieText = () => `Охае, ты новенький видимо, я ${currentChar().short}, приятно познакомиться.\nРасполагайся, настраивай скрипт под себя и приступай к работе\nХорошей тебе работы`;
   const doneText = nick => `${nick}, эй, там твои поиски закончились, проверь их пожалуйста 😊`;
   function setBadge(kind) {
     btn.classList.toggle('b-yellow', kind === 'yellow');
@@ -1194,12 +1260,12 @@
   function refreshBadge() {
     const s = updState();
     if (sleeping) return setBadge('red');
-    if (s.outdated && s.red) return setBadge('red');
-    if (doneBadge || s.outdated) return setBadge('yellow');
+    if (s.outdated) return setBadge('red');
+    if (doneBadge) return setBadge('yellow');
     setBadge('');
   }
   function goSleep() {
-    if (sleeping) return;
+    if (sleeping || !working()) return;
     sleeping = true;
     btn.classList.add('sleep');
     refreshBadge();
@@ -1212,28 +1278,34 @@
     refreshBadge();
     bubble.classList.remove('show');
   }
-  function scheduleQuote() {
-    setTimeout(() => {
-      if (!sleeping && working() && !document.hidden && !panel.classList.contains('open')) {
-        const [t, a] = QUOTES[Math.floor(Math.random() * QUOTES.length)];
-        say(`«${t}»\n— ${a}`, 'ok', 10000);
-      }
-      scheduleQuote();
-    }, (10 + Math.random() * 5) * 60000);
+  // Цитаты каждые 2 минуты, в любом состоянии
+  function startQuotes() {
+    clearInterval(quoteTimer);
+    quoteTimer = setInterval(() => {
+      if (!working() || sleeping) return;
+      const [t, a] = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+      say(`«${t}»\n— ${a}`, 'ok', 9000);
+    }, QUOTE_MS);
+  }
+  // Смена уровня огонька: персонаж сообщает один раз
+  function checkTierChange() {
+    const tier = tierOf(((cfg('streak') || {}).days) || 0).id;
+    const seen = cfg('tierSeen');
+    if (seen && seen !== tier) sayOrDefer(() => say(PHRASE.streak, 'warn', 9000));
+    setCfg('tierSeen', tier);
   }
 
   function renderStatus() {
     const s = updState();
     let kind = 'ok', text = 'Скрипт успешно активирован и готов к работе';
     if (!isLogged()) { kind = 'warn'; text = 'Войди в аккаунт, чтобы начать работу'; }
-    else if (s.outdated && s.red) { kind = 'red'; text = 'Скрипт поврежден или не обновлялся больше месяца'; }
-    else if (s.outdated) { kind = 'warn'; text = 'Вышло новое обновление, необходимо обновить скрипт для дальнейшей работы'; }
+    else if (s.outdated) { kind = 'warn'; text = 'Вышло новое обновление. Обнови скрипт, иначе через сутки он перестанет работать'; }
     q('#cl-status-dot').className = 'cl-dot ' + DOT[kind];
     q('#cl-status-text').textContent = text;
   }
 
   /* =========================================================
-     АККАУНТЫ, РОЛИ, ОБНОВЛЕНИЯ, ОГОНЁК
+     АККАУНТЫ, РОЛИ, ОГОНЁК
      ========================================================= */
   function getAcc() {
     const k = cfg('session');
@@ -1243,8 +1315,7 @@
   const isLogged = () => !!getAcc();
   const posOf = acc => (acc.key === OWNER_NICK ? 'Разработчик' : (acc.position || 'Администратор'));
   const curRole = () => { const a = getAcc(); return a ? posOf(a) : 'Пользователь'; };
-  const canTab = t => (ROLE_ACCESS[curRole()] || ROLE_ACCESS['Пользователь']).tabs.includes(t);
-  const canFilter = f => (ROLE_ACCESS[curRole()] || ROLE_ACCESS['Пользователь']).filters.includes(f);
+  const canFilter = f => filtersFor(curRole()).includes(f);
   const saveAcc = (key, patch) => {
     const accs = cfg('accounts');
     accs[key] = { ...accs[key], ...patch };
@@ -1287,23 +1358,8 @@
       setCfg('roleFix', 1);
     }
     if (changed) setCfg('accounts', accs);
-    if (!PER_OPTIONS.includes(+cfg('perReq'))) setCfg('perReq', 100);
-    if (cfg('cdVer') !== 1) { setCfg('cd', CD_DEF); setCfg('cdVer', 1); }
-    if (cfg('banner') === 'white') setCfg('banner', '');
-    if (cfg('bgOn')) { if (cfg('bgUrl')) setCfg('banner', 'custom'); setCfg('bgOn', false); }
+    if (cfg('cdVer') !== 2) { setCfg('cd', CD_DEF); setCfg('perReq', 1000); setCfg('cdVer', 2); }
   }
-
-  function updState() {
-    const remote = cfg('updRemote');
-    const outdated = !!remote && cmpVer(remote, VERSION_NUM) > 0;
-    if (!outdated) return { remote, outdated: false, blocked: false, red: false, days: 0 };
-    const rec = cfg('outdated');
-    const days = rec && rec.ver === remote ? (Date.now() - rec.since) / DAY_MS : 0;
-    const blocked = days >= (cfg('critical') ? UPD_CRIT_DAYS : UPD_BLOCK_DAYS);
-    return { remote, outdated: true, blocked, red: days >= UPD_RED_DAYS, days };
-  }
-  function working() { return isLogged() && !updState().blocked; }
-
   function tierOf(days) {
     let t = TIERS[0];
     for (const x of TIERS) if (days >= x.d) t = x;
@@ -1355,7 +1411,11 @@
     const L = ((acc && acc.nick) || '?')[0].toUpperCase();
     return `<div class="cl-avl" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.46)}px;background:var(--cl-panel-fill);color:${light ? '#000' : '#fff'}">${esc(L)}</div>`;
   }
+  // Обводка аватара: при фоне меню не красится, остаётся нейтральной
   function ringAv(acc, size) {
+    if (cfg('menuBg')) {
+      return `<span style="display:inline-flex;padding:3px;border-radius:50%;background:rgba(127,127,127,.5)">${avatarHtml(acc, size)}</span>`;
+    }
     return `<span class="cl-ring" style="background-image:${roleGrad(curRole())}">${avatarHtml(acc, size)}</span>`;
   }
   function renderProfile() {
@@ -1363,27 +1423,28 @@
     const days = (cfg('streak') || {}).days || 0;
     const t = tierOf(days);
     const role = acc ? curRole() : '';
+    const plain = !!cfg('menuBg');
     q('#cl-cover').style.cssText = acc && acc.banner ? bgFitStyle(acc.banner, bnFitOf(acc)) : '';
     q('#cl-av').innerHTML = ringAv(acc, 124);
     q('#cl-profbtn-av').innerHTML = ringAv(acc, 40);
     const nick = q('#cl-pnick');
     nick.textContent = acc ? acc.nick : 'Гость';
-    nick.className = 'cl-nick' + (acc ? ' role' : '');
-    nick.style.backgroundImage = acc ? roleGrad(role) : '';
+    nick.className = 'cl-nick' + (acc && !plain ? ' role' : '');
+    nick.style.backgroundImage = acc && !plain ? roleGrad(role) : '';
     q('#cl-badges').innerHTML = acc
-      ? `<span class="cl-badge" style="background-image:${roleGrad(role)}">${esc(role)}</span>` : '';
+      ? `<span class="cl-badge" style="${plain ? 'background:rgba(127,127,127,.6)' : `background-image:${roleGrad(role)}`}">${esc(role)}</span>` : '';
     let conn = '';
     if (acc) {
       conn += `<div class="cl-cline"><span>Сервер:</span><b>[${esc(acc.server)}] ${esc(serverName(acc.server))}</b></div>`;
       if (acc.vk) conn += `<div class="cl-cline"><span>VK:</span><b>${linkHtml(acc.vk)}</b></div>`;
-      if (acc.tg) conn += `<div class="cl-cline"><span>TG:</span><b>${esc(acc.tg)}</b></div>`;
+      if (acc.tg) conn += `<div class="cl-cline"><span>TG:</span><b><a href="https://t.me/${esc(String(acc.tg).replace(/^@/, ''))}" target="_blank" rel="noopener noreferrer">${esc(acc.tg)}</a></b></div>`;
     }
     q('#cl-conn').innerHTML = `<div class="cl-sec">Связь:</div>${conn}`;
     q('#cl-flame').innerHTML = flameSvg(t, 44);
-    q('#cl-streakdays').textContent = String(days);
+    q('#cl-streakdays').textContent = `${days} ${plural(days, ['день', 'дня', 'дней'])}`;
     q('#cl-flametip').innerHTML = TIERS.filter(x => x.d > 0).map(x =>
       `<div class="cl-tline">${flameSvg(x, 22)}<em>${x.d} ${plural(x.d, ['день', 'дня', 'дней'])}</em><span>${x.name}</span></div>`).join('') +
-      `<div class="cl-tnote"><p>Огонёк сбросится, если не заходить в скрипт ${STREAK_RESET_DAYS} дней.</p><p>После ${STREAK_PROTECT} дней огонёк не сбрасывается.</p></div>`;
+      `<div class="cl-tnote"><p>Если не зайдете в течение ${STREAK_RESET_DAYS} дней — огонёк будет сброшен.</p><p>При достижении ${STREAK_PROTECT} дней — огонёк не сбросится.</p></div>`;
   }
   function renderAccountForm() {
     const acc = getAcc() || {};
@@ -1394,6 +1455,7 @@
     q('#fz-bn').value = bf.z; q('#fx-bn').value = bf.x; q('#fy-bn').value = bf.y;
     q('#cl-vk').value = acc.vk || '';
     q('#cl-tg').value = acc.tg || '';
+    q('#cl-warnoff').checked = !!cfg('warnOff');
     if (acc.server) q('#cl-acc-server').value = acc.server;
     const posSel = q('#cl-acc-pos'), own = acc.key === OWNER_NICK;
     const cur = acc.position || 'Администратор';
@@ -1409,9 +1471,9 @@
      НАСТРОЙКИ
      ========================================================= */
   function renderBgPreview() {
-    qa('.cl-banner-r').forEach(r => { r.checked = r.value === cfg('banner'); });
-    q('#cl-blur').value = cfg('blur');
-    q('#cl-blurv').textContent = cfg('blur');
+    qa('.cl-banner-r').forEach(r => { r.checked = r.value === (cfg('banner') || ''); });
+    setRange('cl-blur', ' px', cfg('blur'));
+    q('#cl-custom-box').style.display = cfg('banner') === 'custom' ? '' : 'none';
     renderBgBtns();
   }
   function renderBgBtns() {
@@ -1436,21 +1498,24 @@
     q('#cl-moneyb').checked = !!cfg('moneyHide');
     q('#cl-dateb').checked = !!cfg('dateHide');
     q('#cl-limon').checked = !!cfg('limitOn');
+    const all = !!cfg('allowDl');
+    q('#cl-allowdl').checked = all;
     q('#cl-savelogs').checked = !!cfg('saveLogs');
     q('#cl-savefile').checked = !!cfg('saveFile');
-    q('#cl-allowdl').checked = !!cfg('allowDl');
+    q('#cl-savelogs').disabled = all;
+    q('#cl-savefile').disabled = all;
+    q('#cl-savelogs').closest('.cl-sw').classList.toggle('dis', all);
+    q('#cl-savefile').closest('.cl-sw').classList.toggle('dis', all);
     const fx = { ...DEF.fx, ...(cfg('fx') || {}) };
     qa('input[name="cl-fxt"]').forEach(r => { r.checked = r.value === fx.type; });
     q('#cl-fx-color').value = fx.color;
-    q('#cl-fx-count').value = fx.count; q('#cl-fx-countv').textContent = fx.count;
-    q('#cl-fx-speed').value = fx.speed; q('#cl-fx-speedv').textContent = fx.speed;
-    q('#cl-fx-size').value = fx.size || 100; q('#cl-fx-sizev').textContent = fx.size || 100;
+    setRange('cl-fx-count', '', fx.count);
+    setRange('cl-fx-speed', ' сек', fx.speed);
+    setRange('cl-fx-size', '%', fx.size || 100);
     qa('input[name="cl-char"]').forEach(r => { r.checked = r.value === cfg('char'); });
     q('#cl-chartheme').checked = !!cfg('charTheme');
-    const sc = Math.round((+cfg('btnScale') || 1) * 100);
-    q('#cl-scale').value = sc; q('#cl-scalev').textContent = sc;
+    setRange('cl-scale', '%', Math.round((+cfg('btnScale') || 1) * 100));
     renderThemeSecs();
-    qa('.cl-dl').forEach(b => { b.style.display = cfg('allowDl') ? '' : 'none'; });
   }
   function resetLogsSettings() {
     ['bgUrl', 'bgPrev', 'banner', 'blur', 'ipHide', 'dateHide', 'moneyHide', 'perReq', 'cd', 'saveLogs', 'saveFile', 'allowDl', 'limit', 'limitOn']
@@ -1462,10 +1527,9 @@
   function resetScriptSettings() {
     ['theme', 'fx', 'panelSize', 'menuBg', 'menuBgPrev', 'char', 'charTheme', 'btnScale'].forEach(k => setCfg(k, DEF[k]));
     panel.style.width = ''; panel.style.height = '';
-    applyTheme(); applyChar(); renderFx(); syncSettingsUI(); renderProfile(); renderWatermark();
+    applyTheme(); applyChar(); renderFx(); syncSettingsUI(); renderProfile();
     q('#cl-reset-script-msg').textContent = 'Настройки скрипта сброшены';
   }
-
   // Своя картинка сохраняется в «предыдущую», чтобы её можно было восстановить
   function setBgTo(urlK, prevK, src) {
     const cur = cfg(urlK);
@@ -1521,17 +1585,6 @@
       try { await checkImageUrl(u); await finish(u); }
       catch (e) { say2('Ошибка: ' + e.message); }
     };
-    const fromDT = dt => {
-      if (!dt) return false;
-      const f = [...(dt.files || [])].find(x => x.type.startsWith('image/'));
-      if (f) { fromFile(f); return true; }
-      const txt = ((dt.getData && (dt.getData('text/uri-list') || dt.getData('text/plain'))) || '').trim();
-      if (/^https?:\/\//i.test(txt)) { fromUrl(txt); return true; }
-      const html = (dt.getData && dt.getData('text/html')) || '';
-      const m = html.match(/<img[^>]+src=["']([^"']+)["']/i);
-      if (m && /^https?:\/\//i.test(m[1])) { fromUrl(m[1]); return true; }
-      return false;
-    };
     o.zone.addEventListener('click', () => o.input.click());
     o.zone.addEventListener('keydown', e => { if (e.key === 'Enter') o.input.click(); });
     o.input.addEventListener('change', () => {
@@ -1541,7 +1594,10 @@
     o.zone.addEventListener('dragover', e => e.preventDefault());
     o.zone.addEventListener('drop', e => {
       e.preventDefault();
-      if (!fromDT(e.dataTransfer)) say2('Перетащи картинку или ссылку на неё');
+      const f = [...((e.dataTransfer && e.dataTransfer.files) || [])].find(x => x.type.startsWith('image/'));
+      if (f) return fromFile(f);
+      const txt = ((e.dataTransfer && e.dataTransfer.getData('text/uri-list')) || '').trim();
+      if (txt) fromUrl(txt); else say2('Перетащи картинку или ссылку на неё');
     });
     o.urlBtn.addEventListener('click', () => {
       const u = o.urlInput.value.trim();
@@ -1564,7 +1620,6 @@
       }
     });
   }
-
   function bindBgField(o) {
     const apply = src => {
       setBgTo(o.urlK, o.prevK, src);
@@ -1674,26 +1729,21 @@
     refreshUpdate(false);
     activateTab('home', true);
   }
-
   function renderDel() {
     const m = q('#cl-del'), box = q('#cl-del-box'), s = m.dataset.step;
     const btn2 = (act, label, cls) => `<button class="cl-btnp ${cls}" data-d="${act}">${label}</button>`;
     let h, btns;
     if (s === '1') {
-      h = `<div class="cl-del-steps">Шаг 1 из 3</div><h3>Удалить аккаунт и скрипт?</h3>
-        <p>Аккаунт, профиль, настройки и данные скрипта будут удалены из этого браузера.</p>`;
+      h = '<div class="cl-del-steps">Шаг 1 из 3</div><h3>Удалить аккаунт и скрипт?</h3><p>Аккаунт, профиль, настройки и данные скрипта будут удалены из этого браузера.</p>';
       btns = btn2('cancel', 'Отмена', 'sec') + btn2('next', 'Далее', 'danger');
     } else if (s === '2') {
-      h = `<div class="cl-del-steps">Шаг 2 из 3</div><h3>Вернуть назад будет нельзя</h3>
-        <p>Восстановить аккаунт и данные после удаления не получится. Скрипт перестанет работать в этом браузере.</p>`;
+      h = '<div class="cl-del-steps">Шаг 2 из 3</div><h3>Вернуть назад будет нельзя</h3><p>Восстановить аккаунт и данные после удаления не получится.</p>';
       btns = btn2('cancel', 'Отмена', 'sec') + btn2('next', 'Я понимаю, далее', 'danger');
     } else if (s === '3') {
-      h = `<div class="cl-del-steps">Шаг 3 из 3</div><h3>Сохранить лог проверок?</h3>
-        <p>Перед удалением можно скачать все сохранённые проверки одним файлом.</p>`;
+      h = '<div class="cl-del-steps">Шаг 3 из 3</div><h3>Сохранить лог проверок?</h3><p>Перед удалением можно скачать все сохранённые проверки одним файлом.</p>';
       btns = btn2('del-no', 'Не сохранять, удалить', 'danger') + btn2('del-yes', 'Сохранить и удалить', 'danger') + btn2('cancel', 'Отмена', 'sec');
     } else {
-      h = `<h3>Аккаунт удалён</h3>
-        <p>Данные очищены. Чтобы полностью убрать скрипт, удали его в Tampermonkey. Потом перезагрузи страницу.</p>`;
+      h = '<h3>Аккаунт удалён</h3><p>Данные очищены. Чтобы полностью убрать скрипт, удали его в Tampermonkey.</p>';
       btns = btn2('close', 'Закрыть', 'sec');
     }
     box.innerHTML = `${h}<div class="cl-del-row">${btns}</div>`;
@@ -1719,7 +1769,36 @@
   }
 
   /* =========================================================
-     ОБНОВЛЕНИЯ, ПРЕДУПРЕЖДЕНИЯ, ЛИМИТ
+     ВЫХОД ИЗ СКРИПТА И «НЕ РАБОТАЕТ»
+     ========================================================= */
+  // Выход: данные аккаунта стираются, интерфейс убирается до перезагрузки страницы
+  function exitScript() {
+    setCfg('session', null);
+    GM_setValue(KEY.session, null);
+    siteStyle.textContent = '';
+    bgHost.remove();
+    uiHost.remove();
+  }
+  function openDead() {
+    const box = q('#cl-dead');
+    if (!box) return;
+    box.classList.add('open');
+  }
+  function renderDead() {
+    const box = q('#cl-dead-box');
+    if (!box) return;
+    box.innerHTML = `<div class="cl-warn-ico">!</div><h3>Скрипт не обновлён</h3>
+      <p class="cl-deadtxt">Охао, ты не обновлял скрипт, мне это не нравится, поэтому обнови.</p>
+      <div class="cl-del-row">
+        <button class="cl-btnp" id="cl-dead-upd">Обновить скрипт</button>
+        <button class="cl-btnp sec danger" id="cl-dead-exit">Выйти из скрипта</button>
+      </div>`;
+    q('#cl-dead-upd').onclick = () => window.open(UPDATE_URL, '_blank');
+    q('#cl-dead-exit').onclick = exitScript;
+  }
+
+  /* =========================================================
+     ОБНОВЛЕНИЯ
      ========================================================= */
   function fetchText(url) {
     return new Promise((resolve, reject) => {
@@ -1732,35 +1811,20 @@
       });
     });
   }
-  function announceUpdate(s) {
-    const acc = getAcc();
-    if (!s.outdated || !acc) return;
-    const level = s.red ? 'red' : s.blocked ? 'blocked' : 'yellow';
-    const tag = `${s.remote}:${level}`;
-    if (sessionStorage.getItem('cl_said') === tag) return;
-    sessionStorage.setItem('cl_said', tag);
-    const f = isFemale(acc.nick) ? 'а' : '';
-    const text = level === 'red'
-      ? `${acc.nick}, ты совсем афигел${f}?\nДавай обновимся, я хочу посмотреть свои новые обновки 😢`
-      : level === 'blocked'
-        ? 'Скрипт остановлен. Нажми на меня и установи обновление во вкладке «О скрипте»'
-        : `${acc.nick}, проверь вкладку О скрипте, там что-то новенькое`;
-    sayOrDefer(() => say(text, level === 'yellow' ? 'warn' : 'red', 9000));
-  }
-  function refreshUpdate(announce) {
+  function refreshUpdate() {
     const s = updState();
     refreshBadge();
-    panel.classList.toggle('blocked', s.blocked);
+    panel.classList.toggle('blocked', s.dead);
     q('.cl-tab[data-tab="update"]').classList.toggle('upd', s.outdated);
     q('#cl-upd-remote').textContent = s.outdated
-      ? `Доступная версия: v${s.remote}${s.blocked ? ' — скрипт остановлен, установи обновление' : ' — есть обновление'}`
+      ? `Доступная версия: v${s.remote} — обнови скрипт, иначе через сутки он перестанет работать`
       : (s.remote ? `Доступная версия: v${s.remote} — у тебя актуальная` : 'Доступная версия: неизвестно');
     if (s.outdated && cfg('autoUpd') && cfg('autoTried') !== s.remote) {
       setCfg('autoTried', s.remote);
       window.open(UPDATE_URL, '_blank');
     }
     renderStatus();
-    if (announce) announceUpdate(s);
+    renderDead();
   }
   async function checkUpdate(manual) {
     const msg = q('#cl-upd-msg');
@@ -1771,14 +1835,14 @@
       if (!m) throw new Error('версия не найдена в файле');
       const remote = m[1];
       setCfg('updRemote', remote);
-      setCfg('critical', /@critical\b/.test(text.slice(0, 2000)));
       const rec = cfg('outdated');
       if (cmpVer(remote, VERSION_NUM) > 0) {
+        // Время отсчёта начинается, когда скрипт впервые увидел новую версию
         if (!rec || rec.ver !== remote) setCfg('outdated', { ver: remote, since: Date.now() });
       } else if (rec) {
         setCfg('outdated', null);
       }
-      refreshUpdate(true);
+      refreshUpdate();
       if (manual) {
         msg.textContent = cmpVer(remote, VERSION_NUM) > 0
           ? `Есть обновление: ${VERSION_NUM} → ${remote}. Нажми «Скачать».`
@@ -1788,17 +1852,16 @@
       if (manual) msg.textContent = 'Не удалось проверить: ' + e.message;
     }
   }
-  const GROUPS = ['Добавлено', 'Улучшено', 'Исправлено', 'Изменено', 'Удалено'];
+  const GROUPS = ['Добавлено', 'Изменено', 'Исправлено', 'Удалено'];
   function itemsHtml(items) {
-    return GROUPS.map(g => {
-      const list = (items || []).filter(i => i.type === g);
-      return list.map(i => `<div class="ch-item"><span class="tag t-${esc(g)}">${esc(g)}</span><span>${esc(i.text)}</span></div>`).join('');
-    }).join('') || infoHtml('Список изменений не указан');
+    return GROUPS.map(g => (items || []).filter(i => i.type === g)
+      .map(i => `<div class="ch-item"><span class="tag t-${esc(g)}">${esc(g)}</span><span>${esc(i.text)}</span></div>`).join('')).join('')
+      || '<div class="info">Список изменений не указан</div>';
   }
   function renderVersions() {
     q('#cl-verlist').innerHTML = CHANGELOG.slice(0, 5).map((e, i) => `
       <details class="ver"${i === 0 ? ' open' : ''}>
-        <summary><span>v${esc(e.version)} · ${esc(e.date || '')}${i === 0 ? ' · последняя' : ''}${e.global ? '<span class="gl">Глобальное обновление</span>' : ''}</span></summary>
+        <summary><span>v${esc(e.version)} · ${esc(e.date || '')}${i === 0 ? ' · последняя' : ''}${e.global ? '<span class="glob">Глобальное обновление</span>' : ''}</span></summary>
         <div class="ver-body">${itemsHtml(e.items)}</div>
       </details>`).join('');
   }
@@ -1810,7 +1873,7 @@
     const entry = CHANGELOG.find(e => e.version === VERSION_NUM);
     q('#cl-upv').textContent = 'v' + VERSION_NUM;
     q('#cl-upglobal').style.display = entry && entry.global ? 'inline-block' : 'none';
-    q('#cl-upbody').innerHTML = entry ? itemsHtml(entry.items) : infoHtml('Исправления и улучшения в этой версии');
+    q('#cl-upbody').innerHTML = entry ? itemsHtml(entry.items) : '<div class="info">Исправления в этой версии</div>';
     q('#cl-upbar-i').style.animationDuration = POPUP_MS + 'ms';
     const pop = q('#cl-upopup');
     pop.classList.add('open');
@@ -1823,6 +1886,7 @@
     if (pending) { const f = pending; pending = null; f(); }
   }
   function showWarn() {
+    if (cfg('warnOff')) return;
     const w = q('#cl-warn');
     const bar = q('#cl-warn-i');
     bar.style.animation = 'none';
@@ -1847,13 +1911,10 @@
   }
 
   /* =========================================================
-     НАВИГАЦИЯ И ВХОД
+     НАВИГАЦИЯ
      ========================================================= */
   function applyAccess() {
-    qa('.cl-tab').forEach(t => { t.style.display = canTab(t.dataset.tab) ? '' : 'none'; });
     qa('.fcard').forEach(c => { c.style.display = canFilter(c.dataset.f) ? '' : 'none'; });
-    const act = q('.cl-tab.act');
-    if (act && act.style.display === 'none') activateTab('home', true);
   }
   function renderAuth() {
     const acc = getAcc();
@@ -1864,6 +1925,7 @@
     renderStatus();
     renderResumeBtns();
     renderLogs();
+    renderAdmin();
     applyAccess();
   }
   function showFilter(kind) {
@@ -1883,6 +1945,7 @@
     panel.style.top = y + 'px';
   }
   function togglePanel(force) {
+    if (updState().dead) return openDead();
     const open = force ?? !panel.classList.contains('open');
     if (open) {
       placePanel();
@@ -1892,7 +1955,6 @@
       renderHomeStars();
     }
     panel.classList.toggle('open', open);
-    if (open && updState().blocked) activateTab('update', true);
   }
   function setActive(name) {
     qa('.cl-tab').forEach(t => t.classList.toggle('act', t.dataset.tab === name));
@@ -1901,10 +1963,10 @@
     if (name === 'filters') showFilter(null);
     if (name === 'settings') showTech(null);
     if (name === 'logs') renderLogs();
+    if (name === 'admin') renderAdmin();
     if (name === 'home') renderHomeStars();
   }
   function activateTab(name, instant) {
-    if (updState().blocked) name = 'update';
     const my = ++tabToken;
     const cur = qa('.cl-pane.act')[0];
     if (!instant && cur && cur.dataset.pane !== name && panel.classList.contains('open')) {
@@ -1919,7 +1981,6 @@
     }
   }
   function openAccount() {
-    if (updState().blocked) return activateTab('update', true);
     const my = ++tabToken;
     const cur = qa('.cl-pane.act')[0];
     const go = () => {
@@ -1931,8 +1992,7 @@
     if (cur) { cur.classList.add('leaving'); setTimeout(() => { if (my === tabToken) { cur.classList.remove('leaving'); go(); } }, 200); }
     else go();
   }
-
-  /* =========================================================
+/* =========================================================
      ПОСТРОЕНИЕ ИНТЕРФЕЙСА
      ========================================================= */
   function buildUI() {
@@ -1940,7 +2000,7 @@
     const [wFrom, wTo] = weekRange();
     const limitRadios = LIMITS.map(n => `<label><input type="radio" name="cl-lim" value="${n}"><span>${n}</span></label>`).join('');
     const perRadios = PER_OPTIONS.map(n => `<label><input type="radio" name="cl-per" value="${n}"><span>${n}</span></label>`).join('');
-    const bannerRadios = [['', 'Стоковый'], ['custom', 'Кастомный'], ['black', 'Чёрный']].map(([v, n]) =>
+    const bannerRadios = [['', 'Стоковый'], ['black', 'Чёрный'], ['custom', 'Кастомный']].map(([v, n]) =>
       `<label><input type="radio" class="cl-banner-r" name="cl-banner" value="${v}"><span>${n}</span></label>`).join('');
     const fxChips = FX_TYPES.map(([v, n, e]) =>
       `<label><input type="radio" name="cl-fxt" value="${v}">${e ? e + ' ' : ''}${n}</label>`).join('');
@@ -1948,6 +2008,7 @@
     const charCards = CHARS.map(c =>
       `<label><input type="radio" name="cl-char" value="${c.id}"><img src="${charImg(c)}" alt=""><span>${c.name}</span></label>`).join('');
     const typeOptsHtml = typeOpts.map(o => `<option value="${esc(o.label)}"></option>`).join('');
+    const typeSelOpts = typeOpts.map(o => `<option value="${esc(o.label)}">${esc(o.label)}</option>`).join('');
     const themeSec = key => `
       <div class="th-sec" data-key="${key}">
         <div class="cl-secrow"><div class="cl-sec" style="margin:0">${THEME_LABELS[key]}</div>
@@ -1961,6 +2022,9 @@
         <input class="cl-in" id="cl-f-${key}-a" placeholder="ОТ">
         <input class="cl-in" id="cl-f-${key}-b" placeholder="ДО">
       </div>`;
+    const runRow = (kind, goId, goLabel) => `
+      <div class="cl-center"><button class="cl-btnp" id="${goId}">${goLabel}</button></div>
+      <div class="cl-center"><button class="cl-btnp sec cl-stop" data-kind="${kind}">Стоп</button><button class="cl-btnp sec cl-res" data-kind="${kind}">Продолжить</button></div>`;
 
     ui.innerHTML = `
       <style>${CSS}</style>
@@ -1979,6 +2043,8 @@
           <button class="cl-btnp" id="cl-warn-ok">Понятно</button>
         </div>
       </div>
+
+      <div id="cl-dead"><div class="cl-box center" id="cl-dead-box"></div></div>
 
       <div id="cl-upopup">
         <div class="cl-upbox" id="cl-upbox">
@@ -2002,10 +2068,10 @@
         <div class="cl-main">
           <div class="cl-nav">
             <div class="cl-tab act" data-tab="home">${ICON.home}<span>Главная</span></div>
+            <div class="cl-tab" data-tab="admin">${ICON.users}<span>Администрация</span></div>
             <div class="cl-tab" data-tab="settings">${ICON.gear}<span>Настройки</span></div>
             <div class="cl-tab" data-tab="filters">${ICON.search}<span>Поиск</span></div>
-            <div class="cl-tab" data-tab="logs">${ICON.logs}<span>Лог Проверки</span></div>
-            <div class="cl-tab" data-tab="ivent">${ICON.spark}<span>Ивенты</span></div>
+            <div class="cl-tab" data-tab="logs">${ICON.logs}<span>Логирование</span></div>
             <div class="cl-tab" data-tab="offer">${ICON.chat}<span>Предложения</span></div>
             <div class="cl-tab" data-tab="update">${ICON.info}<span>О скрипте</span></div>
             <div class="cl-navend"></div>
@@ -2016,7 +2082,7 @@
             <div class="cl-pane" data-pane="auth">
               <div class="cl-auth">
                 <h2>Вход в CustomLogs</h2>
-                <p class="cl-hint">Без входа скрипт не работает. Профиль локальный, в этом браузере.</p>
+                <p class="cl-hint">Без входа скрипт не работает: ни на сайте, ни в проверках. Профиль локальный, в этом браузере.</p>
                 <div class="cl-card">
                   <label class="cl-lbl">Ник</label>
                   <input class="cl-in" id="cl-a-nick">
@@ -2035,13 +2101,11 @@
 
             <div class="cl-pane act cl-home" data-pane="home">
               <div class="cl-stars" id="cl-stars"></div>
-              <div class="cl-wm" id="cl-wm"></div>
               <div class="cl-hero">
                 <h2>Добро пожаловать в <em>Custom Logs!</em></h2>
-                <p>Продуктивного проживания в логах Проекта Rodina RolePlay</p>
+                <p>Продуктивного проживания в Логах Родины</p>
                 <div class="cl-status"><span class="cl-dot static" id="cl-status-dot"></span><span id="cl-status-text"></span></div>
               </div>
-              <div class="cl-foot">Разработчик/Владелец - Without Custom</div>
             </div>
 
             <div class="cl-pane" data-pane="profile">
@@ -2055,7 +2119,7 @@
                   </div>
                   <div class="cl-conn" id="cl-conn"></div>
                   <div class="cl-flamewrap">
-                    <b id="cl-streakdays">0</b><span id="cl-flame"></span>
+                    <b id="cl-streakdays">0 дней</b><span id="cl-flame"></span>
                     <div class="cl-flametip" id="cl-flametip"></div>
                   </div>
                 </div>
@@ -2076,7 +2140,6 @@
                     <label>Сдвиг по горизонтали <input type="range" id="fx-av" min="0" max="100"></label>
                     <label>Сдвиг по вертикали <input type="range" id="fy-av" min="0" max="100"></label>
                   </div>
-                  <div class="cl-hint2">Нажмите на аватар, чтобы сменить, или вставьте ссылку ниже.</div>
                   <div class="cl-urlrow">
                     <input class="cl-in" id="cl-av-url" placeholder="Ссылка на картинку">
                     <button class="cl-btnp" id="cl-av-urlgo">Вставить</button>
@@ -2098,7 +2161,6 @@
                     <label>Сдвиг по горизонтали <input type="range" id="fx-bn" min="0" max="100"></label>
                     <label>Сдвиг по вертикали <input type="range" id="fy-bn" min="0" max="100"></label>
                   </div>
-                  <div class="cl-hint2">Нажмите на баннер, чтобы сменить, или вставьте ссылку ниже.</div>
                   <div class="cl-urlrow">
                     <input class="cl-in" id="cl-bn-url" placeholder="Ссылка на картинку">
                     <button class="cl-btnp" id="cl-bn-urlgo">Вставить</button>
@@ -2120,6 +2182,12 @@
                   <input class="cl-in" id="cl-tg" placeholder="@имя">
                   <button class="cl-btnp small" id="cl-ct-save" style="margin-top:10px">Сохранить связь</button>
                   <div class="cl-msg" id="cl-ct-msg"></div>
+                </div>
+              </div>
+              <div class="cl-setrow">
+                <div class="cl-setlbl">Запуск:</div>
+                <div>
+                  <label class="cl-sw"><span>Не показывать предупреждение при запуске</span><input type="checkbox" id="cl-warnoff"></label>
                 </div>
               </div>
               <div class="cl-grid2">
@@ -2177,18 +2245,20 @@
                 <div class="cl-card" style="margin-top:0">
                   <div class="cl-sec">Фон логов</div>
                   <div class="cl-seg">${bannerRadios}</div>
-                  <div class="cl-urlrow">
-                    <input class="cl-in" id="cl-bg-in" placeholder="Вставь ссылку на картинку или gif" autocomplete="off">
-                    <button class="cl-btnp sec" id="cl-bg-pick">Файл</button>
+                  <div id="cl-custom-box" style="display:none">
+                    <div class="cl-lbl">Картинка для фона</div>
+                    <div class="cl-urlrow">
+                      <input class="cl-in" id="cl-bg-in" placeholder="Вставь ссылку на картинку или gif" autocomplete="off">
+                      <button class="cl-btnp sec" id="cl-bg-pick">Файл</button>
+                    </div>
+                    <input type="file" id="cl-bg-file" accept="image/*" hidden>
+                    <div class="cl-bgbtns" id="cl-bgbtns">
+                      <button class="cl-btnp small sec danger" id="cl-bg-reset">Сбросить картинку</button>
+                      <button class="cl-btnp small sec" id="cl-bg-restore">Восстановить картинку</button>
+                    </div>
+                    <div class="cl-msg" id="cl-bg-msg"></div>
+                    ${prop('cl-blur', 'Блюр картинки', 0, 20, 1, 0, ' px')}
                   </div>
-                  <input type="file" id="cl-bg-file" accept="image/*" hidden>
-                  <div class="cl-bgbtns" id="cl-bgbtns">
-                    <button class="cl-btnp small sec danger" id="cl-bg-reset">Сбросить картинку</button>
-                    <button class="cl-btnp small sec" id="cl-bg-restore">Восстановить картинку</button>
-                  </div>
-                  <div class="cl-msg" id="cl-bg-msg"></div>
-                  <div class="cl-sec" style="margin-top:6px">Блюр картинки: <span id="cl-blurv">0</span> px</div>
-                  <input class="cl-range" type="range" id="cl-blur" min="0" max="20" value="0">
                 </div>
               </div>
 
@@ -2196,7 +2266,7 @@
                 <div class="cl-top"><button class="cl-btnp small sec" data-tback="logs">← Назад</button><div class="cl-title-sm">Приватность</div></div>
                 <div class="cl-card" style="margin-top:0">
                   <label class="cl-sw"><span>Скрытие IP Адресов</span><input type="checkbox" id="cl-ipb"></label>
-                  <label class="cl-sw"><span>Скрытие Денежных Средств</span><input type="checkbox" id="cl-moneyb"></label>
+                  <label class="cl-sw"><span>Скрытие Денег (только таблица сайта)</span><input type="checkbox" id="cl-moneyb"></label>
                   <label class="cl-sw"><span>Скрытие Даты</span><input type="checkbox" id="cl-dateb"></label>
                 </div>
               </div>
@@ -2204,22 +2274,22 @@
               <div id="t-l-set" class="t-view">
                 <div class="cl-top"><button class="cl-btnp small sec" data-tback="logs">← Назад</button><div class="cl-title-sm">Настройка логов</div></div>
                 <div class="cl-card" style="margin-top:0">
-                  <div class="cl-sec">Запросы</div>
+                  <div class="cl-sec">Строк за один запрос</div>
                   <div class="cl-seg">${perRadios}</div>
-                  <div class="cl-cap">Сколько строк проверяется за одну пачку</div>
-                  <div class="cl-sec" style="margin-top:12px">КД, сек</div>
+                  <div class="cl-cap">Чем больше строк за запрос, тем меньше запросов к сайту. Рекомендуется 1000.</div>
+                  <div class="cl-sec" style="margin-top:12px">КД между запросами, сек</div>
                   <div class="cl-urlrow"><input class="cl-in" id="cl-cd-in" type="number" min="${CD_MIN}" max="${CD_MAX}" step="0.5"></div>
-                  <div class="cl-hint2">По умолчанию ${CD_DEF} сек. Чем меньше, тем выше риск ограничения со стороны сайта.</div>
+                  <div class="cl-hint2">По умолчанию ${CD_DEF} сек. При ошибке ограничения сайта скрипт сам ждёт 5 минут.</div>
                 </div>
                 <div class="cl-card">
-                  <div class="cl-sec">Кол-во строк на странице</div>
+                  <div class="cl-sec">Кол-во строк на странице сайта</div>
                   <div class="cl-seg">${limitRadios}</div>
                   <label class="cl-sw"><span>Автоматически выставлять это значение</span><input type="checkbox" id="cl-limon"></label>
                 </div>
                 <div class="cl-card">
                   <div class="cl-sec">Логирование</div>
-                  <label class="cl-sw"><span>Сохранение всех файлов</span><input type="checkbox" id="cl-allowdl"></label>
-                  <label class="cl-sw"><span>Сохранение в лог проверки</span><input type="checkbox" id="cl-savelogs"></label>
+                  <label class="cl-sw"><span>Общее сохранение</span><input type="checkbox" id="cl-allowdl"></label>
+                  <label class="cl-sw"><span>Сохранение в скрипте</span><input type="checkbox" id="cl-savelogs"></label>
                   <label class="cl-sw"><span>Сохранение на ПК</span><input type="checkbox" id="cl-savefile"></label>
                 </div>
               </div>
@@ -2247,7 +2317,7 @@
                 ${themeSec('hover')}
                 <div class="th-sec">
                   <div class="cl-sec">Фон меню</div>
-                  <div class="cl-hint2" style="margin-top:0">Картинка или gif поверх цвета меню. Вставь ссылку или выбери файл.</div>
+                  <div class="cl-hint2" style="margin-top:0">Картинка или gif поверх меню. Пока он стоит, цвет и фон менюшки заблокированы.</div>
                   <div class="cl-urlrow"><input class="cl-in" id="cl-mb-in" placeholder="Ссылка на картинку или gif" autocomplete="off"><button class="cl-btnp sec" id="cl-mb-pick">Файл</button></div>
                   <input type="file" id="cl-mb-file" accept="image/*" hidden>
                   <div class="cl-bgbtns" id="cl-mbbtns">
@@ -2259,7 +2329,7 @@
                 <div class="th-sec">
                   <div class="cl-secrow"><div class="cl-sec" style="margin:0">Размер меню</div>
                     <button class="cl-btnp small sec" id="cl-size-reset">Сбросить размер</button></div>
-                  <div class="cl-hint2" style="margin-top:0">Потяни меню за правый нижний угол, чтобы растянуть. Размер сохранится.</div>
+                  <div class="cl-hint2" style="margin-top:0">Потяни меню за правый нижний угол, чтобы растянуть.</div>
                 </div>
               </div>
 
@@ -2269,8 +2339,7 @@
                   <div class="cl-sec">Иконка запуска меню скрипта</div>
                   <div class="chars">${charCards}</div>
                   <label class="cl-sw"><span>Оформление скрипта под персонажа</span><input type="checkbox" id="cl-chartheme"></label>
-                  <div class="cl-lbl">Размер модельки: <span id="cl-scalev">100</span>%</div>
-                  <input class="cl-range" type="range" id="cl-scale" min="40" max="150" value="100">
+                  ${prop('cl-scale', 'Размер персонажа на кнопке', 40, 250, 5, 100, '%')}
                 </div>
               </div>
 
@@ -2281,18 +2350,9 @@
                   <div class="fx-chips">${fxChips}</div>
                   <label class="cl-lbl">Цвет анимации</label>
                   <select class="cl-in" id="cl-fx-color">${fxColorOpts}</select>
-                  <div class="cl-row left" style="margin-top:12px">
-                    <div style="flex:1;min-width:200px">
-                      <div class="cl-lbl">Частота: <span id="cl-fx-countv">10</span> шт.</div>
-                      <input class="cl-range" type="range" id="cl-fx-count" min="3" max="40" value="10">
-                    </div>
-                    <div style="flex:1;min-width:200px">
-                      <div class="cl-lbl">Скорость падения: <span id="cl-fx-speedv">10</span> сек (меньше — быстрее)</div>
-                      <input class="cl-range" type="range" id="cl-fx-speed" min="4" max="20" value="10">
-                    </div>
-                  </div>
-                  <div class="cl-lbl">Размер анимации: <span id="cl-fx-sizev">100</span>%</div>
-                  <input class="cl-range" type="range" id="cl-fx-size" min="50" max="200" value="100">
+                  ${prop('cl-fx-count', 'Количество', 3, 40, 1, 10, '')}
+                  ${prop('cl-fx-speed', 'Скорость падения', 4, 20, 1, 10, ' сек')}
+                  ${prop('cl-fx-size', 'Размер', 50, 200, 5, 100, '%')}
                 </div>
               </div>
             </div>
@@ -2330,12 +2390,8 @@
                     <input class="cl-in" id="cl-p-to" value="${wTo}" autocomplete="off">
                   </div>
                 </div>
-                <div class="cl-center">
-                  <button class="cl-btnp" id="cl-p-go">Искать</button>
-                  <button class="cl-btnp sec cl-stop" data-kind="probiv">Стоп</button>
-                  <button class="cl-btnp sec cl-res" data-kind="probiv">Продолжить</button>
-                  <button class="cl-btnp sec" id="cl-pf-btn" title="Загрузи файл проверки, и поиск продолжится">Продолжить из файла</button>
-                </div>
+                ${runRow('probiv', 'cl-p-go', 'Искать')}
+                <div class="cl-center"><button class="cl-btnp sec cl-pf" id="cl-pf-btn" title="Загрузи файл проверки, и поиск продолжится">Продолжить из файла</button></div>
                 <input type="file" id="cl-pf-file" accept=".txt,text/plain" hidden>
                 <div class="cl-msg" id="cl-msg-p"></div>
                 <div class="cl-hint2" id="cl-pf-info" style="text-align:center"></div>
@@ -2347,7 +2403,7 @@
                   <div class="cl-card" style="margin-top:0">
                     <label class="cl-lbl">Ник игрока</label>
                     <input class="cl-in" id="cl-m-player">
-                    <label class="cl-lbl">Ключевые слова</label>
+                    <label class="cl-lbl">Ключевые слова (ищутся везде, с опечатками)</label>
                     <input class="cl-in" id="cl-m-kw">
                     <div class="cl-grid" style="gap:8px">
                       <div><label class="cl-lbl">Сумма от</label><input class="cl-in" id="cl-m-min"></div>
@@ -2362,24 +2418,19 @@
                     <input class="cl-in" id="cl-m-to" value="${wTo}" autocomplete="off">
                   </div>
                 </div>
-                <div class="cl-center">
-                  <button class="cl-btnp" id="cl-m-go">Запустить</button>
-                  <button class="cl-btnp sec cl-stop" data-kind="mech">Стоп</button>
-                  <button class="cl-btnp sec cl-res" data-kind="mech">Продолжить</button>
-                </div>
+                ${runRow('mech', 'cl-m-go', 'Запустить')}
                 <div class="cl-msg" id="cl-msg-m"></div>
               </div>
 
               <div id="f-mechf" class="f-view">
                 <div class="cl-top"><button class="cl-btnp small sec" id="cl-mf-back">← Махинатор</button><div class="cl-title-sm">Фильтры</div></div>
                 <div class="cl-card" style="margin-top:0">
-                  <label class="cl-lbl">Марка автомобиля</label>
+                  <label class="cl-lbl">Марка и модель автомобиля</label>
                   <input class="cl-in" id="cl-f-brand" autocomplete="off">
                   <label class="cl-lbl">Название аксессуара</label>
                   <input class="cl-in" id="cl-f-accname" autocomplete="off">
                   <label class="cl-lbl">Тип запроса</label>
-                  <input class="cl-in" id="cl-f-type" list="cl-f-types" autocomplete="off">
-                  <datalist id="cl-f-types">${typeOptsHtml}</datalist>
+                  <select class="cl-in" id="cl-f-type"><option value="">Все действия</option>${typeSelOpts}</select>
                   ${MECH_FIELDS.map(([k, l]) => rng(k, l)).join('')}
                   <div class="cl-hint2">Пустое поле или 0 — без ограничения.</div>
                 </div>
@@ -2396,48 +2447,28 @@
                   <label class="cl-lbl">Период до</label>
                   <input class="cl-in" id="cl-v-to" value="${wTo}" autocomplete="off">
                 </div>
-                <div class="cl-center">
-                  <button class="cl-btnp" id="cl-v-go">Посчитать</button>
-                  <button class="cl-btnp sec cl-stop" data-kind="virt">Стоп</button>
-                  <button class="cl-btnp sec cl-res" data-kind="virt">Продолжить</button>
-                </div>
+                ${runRow('virt', 'cl-v-go', 'Посчитать')}
                 <div class="cl-msg" id="cl-msg-v"></div>
               </div>
             </div>
 
             <div class="cl-pane" data-pane="logs">
-              <div class="cl-top"><div class="cl-title-sm">Лог Проверки</div></div>
+              <div class="cl-top"><div class="cl-title-sm">Логирование</div></div>
               <div class="cl-tsub">
                 <div class="cl-subtab act" data-lkind="virt">Вирты</div>
                 <div class="cl-subtab" data-lkind="probiv">Пробив</div>
                 <div class="cl-subtab" data-lkind="mech">Махинации</div>
-                <div class="cl-subtab" data-lkind="ivent">Ивенты</div>
               </div>
               <div id="cl-logs"></div>
             </div>
 
-            <div class="cl-pane" data-pane="ivent">
-              <div class="cl-top"><div class="cl-title-sm">Ивенты</div></div>
-              <div class="cl-grid">
-                <div class="cl-card" style="margin-top:0">
-                  <label class="cl-lbl">Период от</label>
-                  <input class="cl-in" id="cl-iv-from" value="${wFrom}" autocomplete="off">
-                  <label class="cl-lbl">Период до</label>
-                  <input class="cl-in" id="cl-iv-to" value="${wTo}" autocomplete="off">
-                </div>
-                <div class="cl-card" style="margin-top:0">
-                  <label class="cl-lbl">Ключевое слово (название МП)</label>
-                  <input class="cl-in" id="cl-iv-kw" placeholder="Например: Последний Игрок" autocomplete="off">
-                  <div class="cl-hint2">Пусто — покажет все МП за период.</div>
-                </div>
+            <div class="cl-pane" data-pane="admin">
+              <div class="cl-top">
+                <div class="cl-title-sm">Администрация</div>
+                <button class="cl-btnp small sec" id="cl-adm-reload" title="Обновить список с форума" style="margin-left:auto">⟳ Обновить список</button>
               </div>
-              <div class="cl-center">
-                <button class="cl-btnp" id="cl-iv-go">Найти МП</button>
-                <button class="cl-btnp sec cl-stop" data-kind="ivent">Стоп</button>
-                <button class="cl-btnp sec cl-res" data-kind="ivent">Продолжить</button>
-              </div>
-              <div class="cl-msg" id="cl-msg-i"></div>
-              <div id="cl-ivres"></div>
+              <div class="cl-msg" id="cl-adm-msg"></div>
+              <div id="cl-admlist"></div>
             </div>
 
             <div class="cl-pane cl-offer" data-pane="offer">
@@ -2469,7 +2500,7 @@
               </div>
               <div class="cl-card">
                 <label class="cl-sw"><span>Автообновление</span><input type="checkbox" id="cl-autoupd" ${cfg('autoUpd') ? 'checked' : ''}></label>
-                <div class="autoupd-note">При включении автообновления скрипт будет обновляться сам при появлении нового обновления.</div>
+                <div class="autoupd-note">При включении автообновления скрипт будет обновляться сам при появлении новой версии.</div>
               </div>
               <div class="cl-sec" style="margin:14px 6px 0">Версии</div>
               <div id="cl-verlist"></div>
@@ -2481,12 +2512,11 @@
       </div>
 
       <div id="cl-win">
-        <div id="cl-wfx"></div>
         <div class="cl-head" id="cl-whead">
           <div class="cl-title"><b id="cl-wtitle"></b></div>
           <div class="cl-whead-btns" id="cl-winbtns">
             <button class="cl-btnp small sec" id="cl-wselall">Выбрать всё</button>
-            <button class="cl-btnp small sec" id="cl-wsel" disabled>Скачать выбранное (0)</button>
+            <button class="cl-btnp small sec" id="cl-wcopy" disabled>Копировать выбранное (0)</button>
             <button class="cl-btnp small sec" id="cl-wall">Скачать всё</button>
             <span class="cl-x" id="cl-wclose">✕</span>
           </div>
@@ -2517,6 +2547,7 @@
     makeDrag(q('#cl-upbox'), q('#cl-upbox'));
     makeDrag(q('#cl-warn-box'), q('#cl-warn-box'));
     makeDrag(q('#cl-del-box'), q('#cl-del-box'));
+    makeDrag(q('#cl-dead-box'), q('#cl-dead-box'));
 
     /* Главное окно: перетаскивание за шапку */
     const head = q('.cl-head');
@@ -2654,12 +2685,9 @@
       renderAuth();
       applyBg();
       syncSite(true);
-      refreshUpdate(false);
+      refreshUpdate();
       const acc = getAcc();
-      if (working()) {
-        showWarn();
-        sayOrDefer(() => say(mode === 'register' ? newbieText() : greetText(acc.nick), 'ok', 9000));
-      }
+      sayOrDefer(() => say(mode === 'register' ? newbieText() : greetText(acc.nick), 'ok', 9000));
       activateTab('home', true);
     }
     q('#cl-a-login').onclick = () => authSubmit('login');
@@ -2669,7 +2697,6 @@
     q('#cl-p-go').onclick = startProbiv;
     q('#cl-m-go').onclick = startMech;
     q('#cl-v-go').onclick = startVirt;
-    q('#cl-iv-go').onclick = startIvent;
     q('#cl-mf-open').onclick = () => { renderMechFilters(); showFilter('mechf'); };
     q('#cl-mf-back').onclick = () => showFilter('mech');
     q('#cl-mf-save').onclick = () => { saveMechFilters(); showFilter('mech'); };
@@ -2685,14 +2712,14 @@
     pfBtn.addEventListener('click', () => pfFile.click());
     pfFile.addEventListener('change', () => { if (pfFile.files[0]) loadResumeFile(pfFile.files[0]); pfFile.value = ''; });
 
-    /* Окно результата */
+    /* Окно результата: ЛКМ выделяет строку, копирование без IP */
     q('#cl-win .cl-wbody').addEventListener('click', e => {
       const row = e.target.closest('.r[data-i]');
       if (!row) return;
       const i = +row.dataset.i;
       if (selSet.has(i)) selSet.delete(i); else selSet.add(i);
       row.classList.toggle('sel', selSet.has(i));
-      updSelBtn();
+      updCopyBtn();
     });
     q('#cl-wselall').onclick = () => {
       if (!shownJob) return;
@@ -2700,19 +2727,26 @@
       selSet = all ? new Set() : new Set(shownJob.rows.map(r => r.i));
       qa('.r[data-i]', q('#cl-win .cl-wbody')).forEach(r => r.classList.toggle('sel', !all));
       q('#cl-wselall').textContent = all ? 'Выбрать всё' : 'Снять выделение';
-      updSelBtn();
+      updCopyBtn();
     };
-    q('#cl-wsel').onclick = () => { if (shownJob) downloadShown(shownJob.rows.filter(r => selSet.has(r.i)), '_выборка'); };
-    q('#cl-wall').onclick = () => { if (shownJob) downloadShown(shownJob.rows, ''); };
+    q('#cl-wcopy').onclick = () => {
+      if (!shownJob) return;
+      const rows = shownJob.rows.filter(r => selSet.has(r.i));
+      copyText(rows.map(copyLine).join('\n')).then(ok => {
+        q('#cl-wcopy').textContent = ok ? `Скопировано (${rows.length})` : 'Не удалось скопировать';
+        setTimeout(updCopyBtn, 1500);
+      });
+    };
+    q('#cl-wall').onclick = () => { if (shownJob) downloadShown(); };
 
-    /* Лог Проверки */
+    /* Логирование */
     q('#cl-logs').addEventListener('click', e => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       const job = cfg('jobs').find(j => j.id === b.dataset.id);
       if (!job) return;
       if (b.dataset.act === 'open') showJob(job);
-      if (b.dataset.act === 'dl') download(`CustomLogs_${job.kind}_${fileDate(job.created)}.txt`, jobTxt(job, job.done ? 'готово' : 'остановлено'));
+      if (b.dataset.act === 'dl') saveText(`CustomLogs_${job.kind}_${fileDate(job.created)}.txt`, jobTxt(job, job.done ? 'готово' : 'остановлено'));
       if (b.dataset.act === 'resume') resumeJob(job.id);
       if (b.dataset.act === 'del') {
         setCfg('jobs', cfg('jobs').filter(j => j.id !== job.id));
@@ -2720,6 +2754,9 @@
         renderResumeBtns();
       }
     });
+
+    /* Администрация: перезагрузка списка с форума */
+    q('#cl-adm-reload').onclick = reloadAdmins;
 
     /* Профиль */
     q('#cl-goacc').onclick = openAccount;
@@ -2731,6 +2768,7 @@
     q('#cl-ct-save').onclick = saveContacts;
     q('#cl-logout').onclick = logout;
     q('#cl-delacc').onclick = openDel;
+    q('#cl-warnoff').onchange = e => setCfg('warnOff', e.target.checked);
     ['av', 'bn'].forEach(k => ['z', 'x', 'y'].forEach(s => {
       q(`#f${s}-${k}`).oninput = () => {
         const a = getAcc(); if (!a) return;
@@ -2786,7 +2824,6 @@
     });
     q('#cl-bg-reset').onclick = () => {
       resetBg('bgUrl', 'bgPrev');
-      if (cfg('banner') === 'custom') setCfg('banner', '');
       applyBg(); renderBgPreview();
       q('#cl-bg-msg').textContent = 'Картинка сброшена, её можно восстановить';
     };
@@ -2796,11 +2833,7 @@
       applyBg(); renderBgPreview();
       q('#cl-bg-msg').textContent = 'Картинка восстановлена';
     };
-    q('#cl-blur').oninput = e => {
-      setCfg('blur', +e.target.value);
-      q('#cl-blurv').textContent = e.target.value;
-      applyBg();
-    };
+    bindRange('cl-blur', ' px', v => { setCfg('blur', v); applyBg(); });
     q('#cl-ipb').onchange = e => { setCfg('ipHide', e.target.checked); syncSite(true); };
     q('#cl-moneyb').onchange = e => { setCfg('moneyHide', e.target.checked); syncSite(true); };
     q('#cl-dateb').onchange = e => { setCfg('dateHide', e.target.checked); syncSite(true); };
@@ -2813,9 +2846,11 @@
     q('#cl-savelogs').onchange = e => setCfg('saveLogs', e.target.checked);
     q('#cl-savefile').onchange = e => setCfg('saveFile', e.target.checked);
     q('#cl-allowdl').onchange = e => {
-      setCfg('allowDl', e.target.checked);
-      qa('.cl-dl').forEach(b => { b.style.display = e.target.checked ? '' : 'none'; });
-      renderLogs();
+      const on = e.target.checked;
+      setCfg('allowDl', on);
+      // При общем сохранении отдельные тумблеры выключаются; файлы всё равно сохраняются
+      if (on) { setCfg('saveLogs', false); setCfg('saveFile', false); }
+      syncSettingsUI();
     };
     qa('input[name="cl-lim"]').forEach(r => r.onchange = () => { setCfg('limit', +r.value); applyLimit(); });
     q('#cl-limon').onchange = e => { setCfg('limitOn', e.target.checked); applyLimit(); };
@@ -2845,15 +2880,15 @@
     bindBgField({
       inp: q('#cl-mb-in'), file: q('#cl-mb-file'), pick: q('#cl-mb-pick'), msg: q('#cl-mb-msg'),
       urlK: 'menuBg', prevK: 'menuBgPrev',
-      onApply: () => { applyMenuBg(); renderMenuBgBtns(); },
+      onApply: () => { applyMenuBg(); renderMenuBgBtns(); renderProfile(); renderThemeSecs(); },
     });
     q('#cl-mb-reset').onclick = () => {
-      resetBg('menuBg', 'menuBgPrev'); applyMenuBg(); renderMenuBgBtns();
+      resetBg('menuBg', 'menuBgPrev'); applyMenuBg(); renderMenuBgBtns(); renderProfile(); renderThemeSecs();
       q('#cl-mb-msg').textContent = 'Фон меню сброшен, его можно восстановить';
     };
     q('#cl-mb-restore').onclick = () => {
       if (restoreBg('menuBg', 'menuBgPrev')) {
-        applyMenuBg(); renderMenuBgBtns();
+        applyMenuBg(); renderMenuBgBtns(); renderProfile(); renderThemeSecs();
         q('#cl-mb-msg').textContent = 'Фон меню восстановлен';
       }
     };
@@ -2862,40 +2897,25 @@
     qa('input[name="cl-char"]').forEach(r => r.onchange = () => {
       setCfg('char', r.value);
       if (cfg('charTheme')) applyCharTheme(currentChar());
-      else { setCfg('fx', { ...cfg('fx'), type: currentChar().fx || 'off' }); renderFx(); }
       applyChar();
-      renderWatermark();
       keepBtn();
     });
     q('#cl-chartheme').onchange = e => {
       setCfg('charTheme', e.target.checked);
       if (e.target.checked) applyCharTheme(currentChar());
     };
-    q('#cl-scale').oninput = e => {
-      setCfg('btnScale', +e.target.value / 100);
-      q('#cl-scalev').textContent = e.target.value;
+    bindRange('cl-scale', '%', v => {
+      setCfg('btnScale', v / 100);
       applyChar();
       keepBtn();
-    };
+    });
 
     /* Анимация */
     qa('input[name="cl-fxt"]').forEach(r => r.onchange = () => { setCfg('fx', { ...cfg('fx'), type: r.value }); renderFx(); });
     q('#cl-fx-color').onchange = e => { setCfg('fx', { ...cfg('fx'), color: e.target.value }); renderFx(); };
-    q('#cl-fx-count').oninput = e => {
-      setCfg('fx', { ...cfg('fx'), count: +e.target.value });
-      q('#cl-fx-countv').textContent = e.target.value;
-      renderFx();
-    };
-    q('#cl-fx-speed').oninput = e => {
-      setCfg('fx', { ...cfg('fx'), speed: +e.target.value });
-      q('#cl-fx-speedv').textContent = e.target.value;
-      renderFx();
-    };
-    q('#cl-fx-size').oninput = e => {
-      setCfg('fx', { ...cfg('fx'), size: +e.target.value });
-      q('#cl-fx-sizev').textContent = e.target.value;
-      renderFx();
-    };
+    bindRange('cl-fx-count', '', v => { setCfg('fx', { ...cfg('fx'), count: v }); renderFx(); });
+    bindRange('cl-fx-speed', ' сек', v => { setCfg('fx', { ...cfg('fx'), speed: v }); renderFx(); });
+    bindRange('cl-fx-size', '%', v => { setCfg('fx', { ...cfg('fx'), size: v }); renderFx(); });
     q('#cl-reset-script').onclick = resetScriptSettings;
 
     /* О скрипте */
@@ -2905,28 +2925,199 @@
     renderVersions();
 
     renderHomeStars();
-    renderWatermark();
     syncSettingsUI();
     renderFx();
     renderMechFilters();
     applyMenuBg();
     renderAuth();
   }
+/* =========================================================
+     КОПИРОВАНИЕ И ОКНА РЕЗУЛЬТАТОВ
+     ========================================================= */
+  // Строка для копирования: дата и текст, IP-адреса убираются
+  function copyLine(r) {
+    const text = String(r.a).replace(IP_RE, '').replace(/\s+/g, ' ').trim();
+    return `${r.t} | ${text}`;
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    }
+  }
+  function updCopyBtn() {
+    const b = q('#cl-wcopy');
+    if (!b) return;
+    b.textContent = `Копировать выбранное (${selSet.size})`;
+    b.disabled = !selSet.size;
+  }
+  function showWin(title, html, job) {
+    shownJob = job || null;
+    selSet = new Set();
+    q('#cl-wtitle').textContent = title;
+    q('#cl-win .cl-wbody').innerHTML = html;
+    q('#cl-winbtns').style.display = job ? '' : 'none';
+    q('#cl-wselall').textContent = 'Выбрать всё';
+    updCopyBtn();
+    q('#cl-win').classList.add('open');
+  }
+  function showJob(job) {
+    job.rows.forEach((r, i) => { r.i = i; });
+    const title = `${KIND_TITLE[job.kind]}: ${job.title}` + (job.done ? '' : ' (не завершено)');
+    const found = `<div class="found">Найдено строк: ${job.rows.length}<span>просмотрено строк: ${job.scanned || 0}</span></div>`;
+    const note = job.rows.length > MAX_RENDER
+      ? `<div class="note">Показаны первые ${MAX_RENDER} строк из ${job.rows.length}. Полный список скачивается кнопкой «Скачать всё».</div>` : '';
+    let body;
+    if (job.kind === 'probiv') body = renderProbivHtml(job);
+    else if (job.kind === 'mech') body = renderMechHtml(job) || '<div class="info">Подозрительных действий не найдено</div>';
+    else body = renderVirtHtml(job);
+    showWin(title, found + note + body, job);
+  }
+  function rowsHtml(list) {
+    return list.slice(0, MAX_RENDER).map(r => rowHtml(r.t, rowText(r.a), r.i)).join('');
+  }
+  const rowText = text => hl(text);
+  function rowHtml(date, html, i) {
+    return `<div class="r sel-able" data-i="${i}"><span class="d">${esc(date)}</span><span class="t">${html}</span></div>`;
+  }
+  function renderProbivHtml(job) {
+    return rowsHtml(job.rows) || '<div class="info">Ничего не найдено</div>';
+  }
+  function renderMechHtml(job) {
+    const by = c => job.rows.filter(r => r.cat === c);
+    const parts = [];
+    for (const [cat, title] of [['trans', 'Переводы'], ['auto', 'Продажа авто'], ['biz', 'Продажа бизнеса'], ['acc', 'Продажа аксессуаров']]) {
+      const list = by(cat);
+      parts.push(`<div class="sec">${esc(title)}<i>${list.length}</i></div>`);
+      parts.push(rowsHtml(list));
+    }
+    return parts.join('');
+  }
+  function renderVirtHtml(job) {
+    const earned = job.rows.filter(r => r.sign === '+').reduce((s, r) => s + r.amt, 0);
+    const spent = job.rows.filter(r => r.sign === '-').reduce((s, r) => s + r.amt, 0);
+    const ops = [...job.rows].sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : 0));
+    const sum = `<div class="sum">
+      <div><span>Заработал</span><b class="earn">${fmtPlain(earned)}</b></div>
+      <div><span>Потратил</span><b class="spend">${fmtPlain(spent)}</b></div>
+      <div><span>Разница</span><b class="diff">${earned - spent >= 0 ? '+' : ''}${fmtPlain(earned - spent)}</b></div></div>`;
+    // Суммы в таблице показываются всегда: скрытие денег работает только на сайте
+    const list = ops.slice(0, MAX_RENDER).map(o => rowHtml(o.t,
+      `${rowText(o.a)}<span class="${o.sign === '+' ? 'plus' : 'minus'}">${o.sign === '+' ? '+' : '−'}${fmtPlain(o.amt)}</span>`, o.i)).join('');
+    return sum + `<div class="sec">Операции с деньгами<i>${ops.length}</i></div>` + (list || '<div class="info">Операций с деньгами за период не найдено</div>');
+  }
+  function downloadShown() {
+    if (!shownJob) return;
+    const status = shownJob.done ? 'готово' : 'остановлено';
+    saveText(`CustomLogs_${shownJob.kind}_${fileDate(shownJob.created)}.txt`, jobTxt(shownJob, status));
+  }
 
   /* =========================================================
-     ПРОВЕРКИ ЛОГОВ: общая логика
+     АДМИНИСТРАЦИЯ: списки по серверам
      ========================================================= */
-  function gate() {
-    if (!isLogged()) return 'Сначала войди в аккаунт';
-    if (updState().blocked) return 'Скрипт остановлен: установи обновление во вкладке «О скрипте»';
-    return '';
+  // Одна строка: ник (+ сердечко для женского ника) [короткое имя] — должность цветом
+  function admLine(p, groupColor) {
+    const col = posColor(p[2]) || groupColor;
+    return `<div class="adm-p"><span class="adm-n">${esc(p[0])}${isFemale(p[0]) ? ' ❤️' : ''}</span> [${esc(p[1])}] — <b style="color:${col}">${esc(p[2])}</b></div>`;
   }
-  const msgFor = (kind, text) => { const el = q(MSG_ID[kind]); if (el) el.textContent = text; };
-  const setMsg = text => msgFor(curKind, text);
-  function gateOk(kind) {
-    const g = gate();
-    if (g) { msgFor(kind, g); return false; }
-    return true;
+  function admGroups(groups) {
+    if (!groups.length) return '<div class="info">Список пока пуст</div>';
+    return groups.map(g => {
+      const gc = posColor(g.title) || '#9ca3af';
+      return `<div class="adm-gt" style="color:${gc}">${esc(g.title)}</div>` + g.people.map(p => admLine(p, gc)).join('');
+    }).join('');
+  }
+  function renderAdmin() {
+    const box = q('#cl-admlist');
+    if (!box) return;
+    const open = new Set(qa('details[open]', box).map(d => d.dataset.id));
+    const cnt = groups => groups.reduce((n, g) => n + g.people.length, 0);
+    const total = ADMIN_SERVERS.reduce((n, s) => n + cnt(s.groups), 0);
+    const block = (id, title, groups) => `
+      <details class="ver" data-id="${id}"${open.has(id) ? ' open' : ''}>
+        <summary><span>${esc(title)}</span><small>${cnt(groups)}</small></summary>
+        <div class="ver-body adm-center">${admGroups(groups)}</div>
+      </details>`;
+    const forum = cfg('adminCache');
+    box.innerHTML = `<div class="cl-cap" style="text-align:center">Общее количество администраторов — ${total} чел.</div>` +
+      ADMIN_SERVERS.map(s => block(s.id, s.title, s.groups)).join('') +
+      (forum && forum.length ? block('forum', 'Список с форума', forum) : '');
+  }
+  // Перезагрузка списка с форума: ищем строки вида «Ник [короткое имя] — должность»
+  async function reloadAdmins() {
+    const msg = q('#cl-adm-msg');
+    msg.textContent = 'Загружаю список с форума…';
+    try {
+      const html = await fetchPage2(FORUM_URL);
+      const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ');
+      const re = /([A-Za-z][\w.]{2,})\s*\[([^\]\n]{1,30})\]\s*[–—-]\s*([^\n]{2,80})/g;
+      const found = [];
+      let m;
+      while ((m = re.exec(text))) found.push([m[1], m[2].trim(), m[3].trim()]);
+      if (found.length < 5) {
+        msg.textContent = 'Не удалось разобрать список на форуме, оставлен прежний. Проверь пост вручную.';
+        return;
+      }
+      const seen = new Set();
+      const people = found.filter(p => !seen.has(p[0]) && seen.add(p[0]));
+      setCfg('adminCache', [{ title: 'Список с форума', people }]);
+      resetHl();
+      renderAdmin();
+      msg.textContent = `Список обновлён: ${people.length} чел.`;
+    } catch (e) {
+      msg.textContent = 'Не удалось загрузить: ' + e.message;
+    }
+  }
+  function fetchPage2(url) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url, nocache: true,
+        onload: r => (r.status === 200 ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status))),
+        onerror: () => reject(new Error('нет связи с форумом')),
+      });
+    });
+  }
+
+  /* =========================================================
+     ЛОГИРОВАНИЕ
+     ========================================================= */
+  function renderLogs() {
+    qa('[data-lkind]').forEach(b => b.classList.toggle('act', b.dataset.lkind === logsKind));
+    const list = cfg('jobs').filter(j => j.kind === logsKind);
+    q('#cl-logs').innerHTML = list.length ? list.map(j => `
+      <div class="job">
+        <div class="jdate">${esc(dateTimeRu(j.created))}</div>
+        <div class="job-main"><b>${esc(j.title)}</b>
+          <span>${j.done ? 'готово' : 'остановлено'} · строк: ${j.rows.length} · просмотрено: ${j.scanned || 0}</span></div>
+        <div class="job-act">
+          <button class="cl-btnp small sec" data-act="open" data-id="${j.id}">Открыть</button>
+          <button class="cl-btnp small sec" data-act="dl" data-id="${j.id}">Скачать</button>
+          ${j.done ? '' : `<button class="cl-btnp small" data-act="resume" data-id="${j.id}">Продолжить</button>`}
+          <button class="cl-btnp small sec danger" data-act="del" data-id="${j.id}">Удалить</button>
+        </div>
+      </div>`).join('')
+      : `<div class="info">Здесь появятся проверки раздела «${KIND_TITLE[logsKind]}»</div>`;
+  }
+  function pausedFor(kind) { return cfg('jobs').find(j => j.kind === kind && !j.done) || null; }
+  // «Продолжить» и «Продолжить из файла» видны только если проверка остановлена или сломалась
+  function renderResumeBtns() {
+    qa('.cl-res').forEach(b => {
+      const j = pausedFor(b.dataset.kind);
+      b.classList.toggle('on', !isBusy() && !!j);
+      b.dataset.id = j ? j.id : '';
+    });
+    const pf = q('#cl-pf-btn');
+    if (pf) pf.classList.toggle('on', !isBusy() && !!pausedFor('probiv'));
   }
   function setStop(kind, on) {
     qa(`.cl-stop[data-kind="${kind}"]`).forEach(b => {
@@ -2935,13 +3126,17 @@
       b.textContent = 'Стоп';
     });
   }
-  function pausedFor(kind) { return cfg('jobs').find(j => j.kind === kind && !j.done) || null; }
-  function renderResumeBtns() {
-    qa('.cl-res').forEach(b => {
-      const j = pausedFor(b.dataset.kind);
-      b.classList.toggle('on', !isBusy() && !!j);
-      b.dataset.id = j ? j.id : '';
-    });
+  function gate() {
+    if (!isLogged()) return 'Сначала войди в аккаунт';
+    if (updState().dead) return 'Скрипт не обновлён: обнови его в настройках скрипта';
+    return '';
+  }
+  const msgFor = (kind, text) => { const el = q(MSG_ID[kind]); if (el) el.textContent = text; };
+  const setMsg = text => msgFor(curKind, text);
+  function gateOk(kind) {
+    const g = gate();
+    if (g) { msgFor(kind, g); return false; }
+    return true;
   }
   function makeJob(kind, title, params, from, to) {
     return {
@@ -2953,11 +3148,12 @@
   }
   function saveJob(job) {
     let list = cfg('jobs').filter(j => j.id !== job.id);
-    const dropFinished = job.done && !cfg('saveLogs') && cfg('saveFile');
+    const dropFinished = job.done && !logOn() && pcOn();
     if (!dropFinished) list.unshift(job);
     setCfg('jobs', list.slice(0, JOBS_CAP));
   }
 
+  // Одна пачка. При 409/429/503 или обрыве сети ждём 5 минут и повторяем, прогресс не теряется
   async function fetchPage(acc, job, per) {
     const p = new URLSearchParams();
     p.set('server_number', acc.server);
@@ -2967,18 +3163,24 @@
     p.set('sort', 'desc');
     if (job.params.nick) p.set('player', job.params.nick);
     if (job.params.type) p.append('type[]', job.params.type);
-    let retry = 0;
+    let waits = 0;
     for (;;) {
       if (stopFlag) return null;
-      const res = await fetch(`${location.pathname}?${p.toString()}`, { credentials: 'same-origin' });
-      if (res.status === 429) {
-        if (++retry > MAX_RETRY_429) throw new Error('сайт ограничил запросы (HTTP 429)');
-        const sec = 20 * retry;
-        (job.errors ||= []).push(`HTTP 429, пауза ${sec} сек`);
-        setMsg(`Сайт ограничил запросы, жду ${sec} сек…`);
-        await pause(sec * 1000);
+      let res = null;
+      try {
+        res = await fetch(`${location.pathname}?${p.toString()}`, { credentials: 'same-origin' });
+      } catch (e) {
+        res = { status: 0, ok: false };
+      }
+      if (res.status === 0 || res.status === 409 || res.status === 429 || res.status === 503) {
+        if (++waits > MAX_WAITS) throw new Error(`сайт не отдаёт логи (HTTP ${res.status || 'нет связи'}), ждали ${MAX_WAITS} раз по 5 минут`);
+        const stamp = dateTimeRu(Date.now());
+        (job.errors ||= []).push(`${stamp} HTTP ${res.status || 'нет связи'}, пауза 5 мин (${waits}/${MAX_WAITS})`);
+        setMsg(`Сайт попросил подождать (HTTP ${res.status || 'нет связи'}). Жду 5 минут, попытка ${waits}/${MAX_WAITS}…`);
+        await pause(WAIT_MS);
         continue;
       }
+      if (res.status === 403) throw new Error('сайт отказал в доступе (HTTP 403)');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const html = await res.text();
       if (!/<table/i.test(html) && /двухфакторн/i.test(html)) throw new Error('сайт попросил двухфакторный код');
@@ -2999,7 +3201,7 @@
   function probivMatch(P, r) {
     const low = r.full.toLowerCase();
     if (P.nick && !low.includes(P.nick.toLowerCase())) return [];
-    if (P.kws.length && !P.kws.some(k => low.includes(k))) return [];
+    if (P.kws.length && !fuzzyHit(low, P.kws)) return [];
     return [{ t: r.time, a: r.action }];
   }
   function virtMatch(P, r) {
@@ -3012,12 +3214,14 @@
     if (EARN_RE.test(a)) return [{ t: r.time, a, amt, sign: '+' }];
     return [];
   }
+  // Махинатор: ключевые слова ищутся во всей строке, с учётом форм слова и опечаток
   function mechClassify(r, P) {
-    const a = r.action, who = whoOf(a), amt = parseMoney(a), low = a.toLowerCase();
+    const a = r.action, who = whoOf(a), amt = parseMoney(a), low = a.toLowerCase(), full = r.full.toLowerCase();
     if (P.player && !who.toLowerCase().includes(P.player)) return [];
-    if (P.kws.length && !P.kws.some(k => low.includes(k))) return [];
+    if (P.kws.length && !fuzzyHit(full, P.kws)) return [];
     if (P.brand && !low.includes(P.brand)) return [];
     if (P.accName && !low.includes(P.accName)) return [];
+    if (P.type && !r.full.includes(P.typeLabel)) return [];
     if (P.min && amt < P.min) return [];
     if (P.max && amt > P.max) return [];
     const f = P.f, out = [], base = { t: r.time, a, who, amt };
@@ -3027,30 +3231,9 @@
     if (SALE_RE.test(a) && ACC_RE.test(a) && inRange(amt, f.acc)) out.push({ ...base, cat: 'acc' });
     return out;
   }
-  // Ивенты: фильтр по ключевому слову (название МП), пустое слово — все МП
-  function iventClassify(r, P) {
-    if (!r.full.includes(IVENT_KW)) return [];
-    const a = r.action;
-    const adm = (a.match(IVENT_ADM_RE) || [])[1] || '';
-    const kw = P.kw || '';
-    const ann = a.match(IVENT_ANN_RE);
-    if (ann) {
-      const name = ann[1].trim();
-      if (kw && !name.toLowerCase().includes(kw)) return [];
-      return [{ t: r.time, a, ev: 'ann', name, prize: parsePrize(ann[2]), admin: adm }];
-    }
-    const win = a.match(IVENT_WIN_RE);
-    if (win) {
-      const name = win[1].trim();
-      if (kw && !name.toLowerCase().includes(kw)) return [];
-      return [{ t: r.time, a, ev: 'win', name, winner: win[2].replace(/[^\wА-Яа-яЁё.\-]/g, ''), admin: adm }];
-    }
-    return [];
-  }
   function matchRow(job, r) {
     if (job.kind === 'probiv') return probivMatch(job.params, r);
     if (job.kind === 'mech') return mechClassify(r, job.params);
-    if (job.kind === 'ivent') return iventClassify(r, job.params);
     return virtMatch(job.params, r);
   }
 
@@ -3061,6 +3244,7 @@
     curKind = job.kind;
     setStop(job.kind, true);
     renderResumeBtns();
+    setMsg(PHRASE.busy);
     const acc = getAcc();
     const per = perReq();
     const cd = cdSec() * 1000;
@@ -3094,13 +3278,13 @@
       }
     } catch (e) {
       job.spent = (job.spent || 0) + (Date.now() - started);
-      job.errors.push(e.message);
+      job.errors.push(`${dateTimeRu(Date.now())} ${e.message}`);
       busy = false;
       setStop(job.kind, false);
       saveJob(job);
-      writeTxt(job, 'сбой');
-      say(CRASH_TEXT, 'red', 12000);
-      setMsg(`Сбой: ${e.message}. Прогресс сохранён в «Лог Проверки»` + (cfg('allowDl') ? ', файл скачан' : ''));
+      if (pcOn()) writeTxt(job, 'сбой');
+      say(PHRASE.error, 'red', 12000);
+      setMsg(`Сбой: ${e.message}. Прогресс сохранён, проверку можно продолжить`);
       renderResumeBtns();
       renderLogs();
       return;
@@ -3111,13 +3295,13 @@
     saveJob(job);
     renderResumeBtns();
     renderLogs();
-    if (job.kind === 'ivent') renderIvRes(job);
     if (job.done) {
       setMsg(`Готово: найдено ${job.rows.length} строк`);
-      if (cfg('saveFile')) writeTxt(job, 'готово');
+      say(PHRASE.ready, 'ok', 9000);
+      if (pcOn()) writeTxt(job, 'готово');
       announceDone();
     } else if (stopped) {
-      setMsg('Остановлено. Продолжить можно кнопкой «Продолжить» или в «Лог Проверки»');
+      setMsg('Остановлено. Продолжить можно кнопкой «Продолжить» или через файл');
     }
   }
   function announceDone() {
@@ -3125,7 +3309,7 @@
     if (!acc) return;
     doneBadge = true;
     refreshBadge();
-    say(doneText(acc.nick), 'warn', 12000);
+    sayOrDefer(() => say(doneText(acc.nick), 'warn', 12000));
   }
   function resumeJob(id) {
     const job = cfg('jobs').find(j => j.id === id);
@@ -3137,7 +3321,7 @@
 
   /* ---------- Файлы .txt ---------- */
   function rowLine(kind, r) {
-    if (kind === 'probiv' || kind === 'ivent') return `${r.t} | ${r.a}`;
+    if (kind === 'probiv') return `${r.t} | ${r.a}`;
     if (kind === 'mech') return `[${r.cat}] ${r.t} | ${r.who} | ${r.a}`;
     return `${r.sign}${r.amt} | ${r.t} | ${r.a}`;
   }
@@ -3151,10 +3335,6 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
-  function download(name, text) {
-    if (!cfg('allowDl')) return;
-    saveText(name, text);
-  }
   function jobTxt(job, status, rows) {
     rows = rows || job.rows;
     const P = job.params;
@@ -3164,21 +3344,22 @@
       `Период от: ${job.from}`,
       `Период до: ${job.to}`,
       `Ник пользователя: ${P.nick || '—'}`,
-      `Искали: ${(P.kws || []).join(', ') || (P.kw || '') || '—'}`,
+      `Искали: ${(P.kws || []).join(', ') || '—'}`,
       `Тип запроса: ${P.typeLabel || '—'}`,
       `Строк просмотрено: ${job.scanned || 0}`,
       `Строк найдено: ${rows.length}`,
       `Ошибки поиска: ${(job.errors || []).join('; ') || 'нет'}`,
       `Время поиска: ${fmtDur((job.spent || 0) / 1000)}`,
       `Статус: ${status}`,
+      `Курсор: ${job.cursor}`,
       '-'.repeat(50),
     ];
     return [...head, ...rows.map(r => rowLine(job.kind, r))].join('\n');
   }
   function writeTxt(job, status) {
     const P = job.params;
-    const who = (P.nick || (P.kws || []).join('_') || P.kw || job.kind).replace(/[^\wа-яА-ЯёЁ-]+/g, '_');
-    download(`CustomLogs_${job.kind}_${who}_${fileDate(job.created)}.txt`, jobTxt(job, status));
+    const who = (P.nick || (P.kws || []).join('_') || job.kind).replace(/[^\wа-яА-ЯёЁ-]+/g, '_');
+    saveText(`CustomLogs_${job.kind}_${who}_${fileDate(job.created)}.txt`, jobTxt(job, status));
   }
   function parseTxt(text) {
     const H = {}, rows = [];
@@ -3234,166 +3415,37 @@
   }
 
   /* =========================================================
-     ПОДСВЕТКА И СКРЫТИЕ
+     ПОДСВЕТКА
      ========================================================= */
-  function maskText(t) {
-    let s = String(t);
-    if (cfg('ipHide')) s = s.replace(IP_RE, 'скрыто');
-    if (cfg('moneyHide')) s = s.replace(MONEY_TXT_RE, 'скрыто');
-    return s;
-  }
-  function hl(text, kind) {
+  // Подсветка: деньги зелёным (получено) или красным (потрачено), марка и модель жёлтым,
+  // ID скина и машины бежевым, админы красным. Обычные цифры не красятся.
+  function hl(text) {
     const s = String(text);
-    if (kind === 'virt') return esc(s);
+    const tone = SPEND_RE.test(s) ? 'sp' : 'mn';
+    const hiddenIp = cfg('ipHide');
     let out = '', last = 0, m;
-    HL_RE.lastIndex = 0;
-    while ((m = HL_RE.exec(s))) {
-      const full = m[0];
+    const re = hlRe();
+    re.lastIndex = 0;
+    while ((m = re.exec(s))) {
+      const f = m[0];
       out += esc(s.slice(last, m.index));
-      if (m[1]) out += `<b class="ip">${esc(full)}</b>`;
-      else if (m[2]) out += `<b class="mn">${esc(full)}</b>`;
-      else if (m[3]) out += `<b class="az">${esc(full)}</b>`;
-      else if (m[4]) out += `<b class="car">${esc(full)}</b>`;
-      else if (m[5]) out += `${esc(m[5])}<b class="adm">${esc(m[6])}</b>`;
-      last = m.index + full.length;
+      if (m[1]) out += hiddenIp ? '<b class="ip">скрыто</b>' : `<b class="ip">${esc(f)}</b>`;
+      else if (m[2]) out += `<b class="${tone}">${esc(f)}</b>`;
+      else if (m[3]) out += `<b class="az">${esc(f)}</b>`;
+      else if (m[4]) out += `<b class="sid">${esc(f)}</b>`;
+      else if (m[5]) out += `<b class="adm">${esc(f)}</b>`;
+      else if (m[6]) out += `<b class="car">${esc(f)}</b>`;
+      else if (m[7]) out += `${esc(m[7])}<b class="adm">${esc(m[8])}</b>`;
+      else out += esc(f);
+      last = m.index + f.length;
+      if (f.length === 0) re.lastIndex++;
     }
     return out + esc(s.slice(last));
   }
-  const rowText = (text, kind) => hl(maskText(text), kind);
-  const rowHtml = (date, html, i) => i === undefined
-    ? `<div class="r"><span class="d">${esc(date)}</span><span class="t">${html}</span></div>`
-    : `<div class="r sel-able" data-i="${i}"><span class="d">${esc(date)}</span><span class="t">${html}</span></div>`;
-  const secHtml = (title, n) => `<div class="sec">${esc(title)}<i>${n}</i></div>`;
-  const infoHtml = text => `<div class="info">${esc(text)}</div>`;
 
   /* =========================================================
-     ОКНА РЕЗУЛЬТАТОВ
+     ЗАПУСК ПОИСКА
      ========================================================= */
-  function renderProbivHtml(job) {
-    return job.rows.slice(0, MAX_RENDER).map(r => rowHtml(r.t, rowText(r.a, 'probiv'), r.i)).join('') || infoHtml('Ничего не найдено');
-  }
-  function renderMechHtml(job) {
-    const by = c => job.rows.filter(r => r.cat === c);
-    const parts = [];
-    for (const [cat, title] of [['trans', 'Переводы'], ['auto', 'Продажа авто'], ['biz', 'Продажа бизнеса'], ['acc', 'Продажа аксессуаров']]) {
-      const list = by(cat);
-      parts.push(secHtml(title, list.length));
-      list.forEach(r => parts.push(rowHtml(r.t, rowText(r.a, 'mech'), r.i)));
-    }
-    return parts.join('');
-  }
-  function renderVirtHtml(job) {
-    const earned = job.rows.filter(r => r.sign === '+').reduce((s, r) => s + r.amt, 0);
-    const spent = job.rows.filter(r => r.sign === '-').reduce((s, r) => s + r.amt, 0);
-    const ops = [...job.rows].sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : 0));
-    const sum = `<div class="sum">
-      <div><span>Заработал</span><b class="earn">${fmtPlain(earned)}</b></div>
-      <div><span>Потратил</span><b class="spend">${fmtPlain(spent)}</b></div>
-      <div><span>Разница</span><b class="diff">${earned - spent >= 0 ? '+' : ''}${fmtPlain(earned - spent)}</b></div></div>`;
-    const list = ops.slice(0, MAX_RENDER).map(o => rowHtml(o.t,
-      `${rowText(o.a, 'virt')}<span class="${o.sign === '+' ? 'plus' : 'minus'}">${o.sign === '+' ? '+' : '−'}${fmtPlain(o.amt)}</span>`, o.i)).join('');
-    return sum + secHtml('Операции с деньгами', ops.length) + (list || infoHtml('Операций с деньгами за период не найдено'));
-  }
-  // Ивенты: список МП с датой, призом, администратором и победителями
-  function renderIvHtml(job) {
-    const anns = job.rows.filter(r => r.ev === 'ann');
-    const wins = job.rows.filter(r => r.ev === 'win');
-    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-    const spent = anns.reduce((s, r) => s + (r.prize || 0), 0);
-    const summary = `<div class="cl-ivgrid">
-      <div class="cl-ivline"><span>Проведено МП</span><b>${anns.length}</b></div>
-      <div class="cl-ivline"><span>Потрачено призов</span><b>${fmtPlain(spent)}</b></div>
-      <div class="cl-ivline"><span>Победителей</span><b>${wins.length}</b></div></div>`;
-    const winnersOf = name => wins.filter(w => same(w.name, name));
-    const cards = anns.map(a => {
-      const w = winnersOf(a.name);
-      return `<div class="ev-card"><div class="ev-sum">${esc(a.name)}<small>${esc(a.t)}</small></div>
-        <div class="ev-body">Приз: ${fmtPlain(a.prize)}<br>Администратор: ${esc(a.admin || '—')}<br>
-        Победители: ${w.length ? w.map(x => `${esc(x.winner)} (${esc(x.t)})`).join(', ') : 'не найдены'}</div></div>`;
-    }).join('');
-    const orphan = wins.filter(w => !anns.some(a => same(a.name, w.name)));
-    const orphanCards = orphan.map(w => `<div class="ev-card"><div class="ev-sum">${esc(w.name)}<small>${esc(w.t)}</small></div>
-      <div class="ev-body">Объявление не найдено в этом периоде<br>Победитель: ${esc(w.winner)}</div></div>`).join('');
-    const raw = [...job.rows].sort((x, y) => (x.t < y.t ? 1 : -1))
-      .map(r => rowHtml(r.t, rowText(r.a, 'ivent'), r.i)).join('');
-    return summary + (cards || orphanCards ? cards + orphanCards : infoHtml('МП за этот период не найдено')) +
-      secHtml('Строки ивентов', job.rows.length) + (raw || infoHtml('Строк ивентов не найдено'));
-  }
-  function renderIvRes(job) {
-    const box = q('#cl-ivres');
-    if (box) box.innerHTML = renderIvHtml(job);
-  }
-  function updSelBtn() {
-    const b = q('#cl-wsel');
-    if (!b) return;
-    b.textContent = `Скачать выбранное (${selSet.size})`;
-    b.disabled = !selSet.size;
-  }
-  function showWin(title, html, job) {
-    shownJob = job || null;
-    selSet = new Set();
-    q('#cl-wtitle').textContent = title;
-    q('#cl-win .cl-wbody').innerHTML = html;
-    q('#cl-winbtns').style.display = job && cfg('allowDl') ? '' : 'none';
-    q('#cl-wselall').textContent = 'Выбрать всё';
-    updSelBtn();
-    q('#cl-win').classList.add('open');
-  }
-  function showJob(job) {
-    job.rows.forEach((r, i) => { r.i = i; });
-    const title = `${KIND_TITLE[job.kind]}: ${job.title}` + (job.done ? '' : ' (не завершено)');
-    const found = `<div class="found">Найдено строк: ${job.rows.length}<span>просмотрено строк: ${job.scanned || 0}</span></div>`;
-    let body;
-    if (job.kind === 'probiv') body = renderProbivHtml(job);
-    else if (job.kind === 'mech') body = renderMechHtml(job) || infoHtml('Подозрительных действий не найдено');
-    else if (job.kind === 'ivent') body = renderIvHtml(job);
-    else body = renderVirtHtml(job);
-    showWin(title, found + body, job);
-  }
-  function downloadShown(rows, tag) {
-    if (!shownJob) return;
-    const status = shownJob.done ? 'готово' : 'остановлено';
-    download(`CustomLogs_${shownJob.kind}_${fileDate(shownJob.created)}${tag}.txt`, jobTxt(shownJob, status, rows));
-  }
-
-  /* =========================================================
-     ЛОГ ПРОВЕРКИ
-     ========================================================= */
-  function renderLogs() {
-    qa('[data-lkind]').forEach(b => b.classList.toggle('act', b.dataset.lkind === logsKind));
-    const list = cfg('jobs').filter(j => j.kind === logsKind);
-    q('#cl-logs').innerHTML = list.length ? list.map(j => `
-      <div class="job">
-        <div class="jdate">${esc(dateTimeRu(j.created))}</div>
-        <div class="job-main"><b>${esc(j.title)}</b>
-          <span>${j.done ? 'готово' : 'остановлено'} · строк: ${j.rows.length} · просмотрено: ${j.scanned || 0}</span></div>
-        <div class="job-act">
-          <button class="cl-btnp small sec" data-act="open" data-id="${j.id}">Открыть</button>
-          ${cfg('allowDl') ? `<button class="cl-btnp small sec cl-dl" data-act="dl" data-id="${j.id}">Скачать</button>` : ''}
-          ${j.done ? '' : `<button class="cl-btnp small" data-act="resume" data-id="${j.id}">Продолжить</button>`}
-          <button class="cl-btnp small sec danger" data-act="del" data-id="${j.id}">Удалить</button>
-        </div>
-      </div>`).join('')
-      : infoHtml(`Здесь появятся проверки раздела «${KIND_TITLE[logsKind]}»`);
-  }
-
-  /* =========================================================
-     ПОИСК
-     ========================================================= */
-  function setPMode(m) {
-    pMode = m;
-    qa('.cl-mode[data-mode]').forEach(x => x.classList.toggle('act', x.dataset.mode === m));
-    q('#cl-p-qlabel').textContent = PMODES[m].label;
-    q('#cl-p-q').value = '';
-    q('#cl-p-kw2-wrap').style.display = m === 'nick' ? 'block' : 'none';
-    if (m === 'type') q('#cl-p-q').setAttribute('list', 'cl-p-types');
-    else q('#cl-p-q').removeAttribute('list');
-  }
-  function dateOk(kind, from, to) {
-    if (!from || !to) { msgFor(kind, 'Дата в формате 2026-10-11 14:30:00'); return false; }
-    if (from >= to) { msgFor(kind, 'Период от должен быть раньше периода до'); return false; }
-    return true;
-  }
   function startProbiv() {
     if (!gateOk('probiv') || isBusy()) return;
     const raw = q('#cl-p-q').value.trim();
@@ -3419,6 +3471,11 @@
     const from = normDT(q('#cl-p-from').value), to = normDT(q('#cl-p-to').value);
     if (!dateOk('probiv', from, to)) return;
     runJob(makeJob('probiv', title, params, from, to));
+  }
+  function dateOk(kind, from, to) {
+    if (!from || !to) { msgFor(kind, 'Дата в формате 2026-10-11 14:30:00'); return false; }
+    if (from >= to) { msgFor(kind, 'Период от должен быть раньше периода до'); return false; }
+    return true;
   }
   function startMech() {
     if (!gateOk('mech') || isBusy()) return;
@@ -3467,16 +3524,14 @@
       q(`#cl-f-${key}-b`).value = r[1] || '';
     }
   }
-
-  /* =========================================================
-     ИВЕНТЫ
-     ========================================================= */
-  function startIvent() {
-    if (!gateOk('ivent') || isBusy()) return;
-    const from = normDT(q('#cl-iv-from').value), to = normDT(q('#cl-iv-to').value);
-    if (!dateOk('ivent', from, to)) return;
-    const kw = q('#cl-iv-kw').value.trim().toLowerCase();
-    runJob(makeJob('ivent', kw ? `МП: ${kw}` : `${from} — ${to}`, { kw }, from, to));
+  function setPMode(m) {
+    pMode = m;
+    qa('.cl-mode[data-mode]').forEach(x => x.classList.toggle('act', x.dataset.mode === m));
+    q('#cl-p-qlabel').textContent = PMODES[m].label;
+    q('#cl-p-q').value = '';
+    q('#cl-p-kw2-wrap').style.display = m === 'nick' ? 'block' : 'none';
+    if (m === 'type') q('#cl-p-q').setAttribute('list', 'cl-p-types');
+    else q('#cl-p-q').removeAttribute('list');
   }
 
   /* =========================================================
@@ -3486,9 +3541,6 @@
     .filter(o => o.value)
     .map(o => ({ value: o.value, label: o.textContent.trim() }));
 
-  const today = dayKey(new Date());
-  const prevStreak = cfg('streak') || {};
-  const inactive = !!prevStreak.last && dayDiff(prevStreak.last, today) > INACTIVE_DAYS;
   const freshBrowser = browserFresh();
   markBrowser();
   touchStreak();
@@ -3498,21 +3550,20 @@
   applyBg();
   syncSite(true);
   applyLimit();
-  refreshUpdate(true);
+  refreshUpdate();
   setTimeout(showUpdatePopupIfNeeded, 1500);
-  startHomeTimers();
-  scheduleQuote();
+  setInterval(spawnComet, 20000);
+  startQuotes();
   migrateAccounts().then(() => {
     touchSeen();
     syncSettingsUI();
     renderAuth();
+    checkTierChange();
   });
 
-  if (freshBrowser || inactive || !sessionStorage.getItem('cl_warned')) {
-    sessionStorage.setItem('cl_warned', '1');
-    setTimeout(showWarn, 600);
-  }
+  // Предупреждение: только при полном запуске браузера и только для вошедшего пользователя
   if (freshBrowser && working()) {
+    setTimeout(showWarn, 600);
     const nick = getAcc().nick;
     setTimeout(() => sayOrDefer(() => say(greetText(nick), 'ok', 9000)), 1200);
   }
