@@ -10,8 +10,8 @@
 // @connect      raw.githubusercontent.com
 // @connect      forum.rodina-rp.com
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/soyookazee/customlogs/main/customlogs.user.js
-// @downloadURL  https://raw.githubusercontent.com/soyookazee/customlogs/main/customlogs.user.js
+// @updateURL    https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js
+// @downloadURL  https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js
 // ==/UserScript==
 
 (function () {
@@ -24,7 +24,7 @@
      ========================================================= */
   const VERSION = 'v5.7.0';
   const VERSION_NUM = '5.7.0';
-  const UPDATE_URL = 'https://raw.githubusercontent.com/soyookazee/customlogs/main/customlogs.user.js';
+  const UPDATE_URL = 'https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js';
   const FORUM_URL = 'https://forum.rodina-rp.com/threads/1144/post-6319999';
   const OWNER_NICK = 'without_custom';
   const OWNER_PASS = '124578';
