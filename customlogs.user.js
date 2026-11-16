@@ -2482,7 +2482,7 @@
               <div class="cl-card">
                 <div class="cl-sec">Если вы нашли свою причину, то обратитесь сюда:</div>
                 <div class="cl-contacts">
-                  <a class="cl-link" href="https://vk.ru/soyokazee" target="_blank" rel="noopener noreferrer">VK · vk.ru/soyokazee</a>
+                  <a class="cl-link" href="https://vk.com/hikaruya" target="_blank" rel="noopener noreferrer">VK · vk.com/hikaruya</a>
                   <a class="cl-link" href="https://t.me/customspb" target="_blank" rel="noopener noreferrer">Telegram · @customspb</a>
                 </div>
               </div>
