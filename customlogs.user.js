@@ -2,13 +2,14 @@
 // @name         CustomLogs — Rodina RP
 // @namespace    customlogs.rodina
 // @version      5.7.0
-// @description  Пробив, Махинатор, Вирты, Логирование, Администрация по серверам, профиль, кастомизация, обновления
+// @description  Пробив, Вирты, баны по датам, логирование, администрация по серверам и профиль
 // @match        https://rodina.logsparser.info/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @connect      raw.githubusercontent.com
 // @connect      forum.rodina-rp.com
+// @connect      ipwho.is
 // @run-at       document-idle
 // @updateURL    https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js
 // @downloadURL  https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js
@@ -22,8 +23,8 @@
   /* =========================================================
      НАСТРОЙКИ
      ========================================================= */
-  const VERSION = 'v5.7.0';
-  const VERSION_NUM = '5.7.0';
+  const VERSION = 'v5.8.0';
+  const VERSION_NUM = '5.8.0';
   const UPDATE_URL = 'https://raw.githubusercontent.com/customkaa/customlogs/main/customlogs.user.js';
   const FORUM_URL = 'https://forum.rodina-rp.com/threads/1144/post-6319999';
   const OWNER_NICK = 'without_custom';
@@ -129,15 +130,26 @@
      title группы — это должность; цвет группы берётся по ней, а если у человека должность
      записана нестандартно, он окрашивается цветом своей группы. */
   const ADMIN_SERVERS = [
-    { id: '501', title: 'Центральный Округ', groups: [] },
-    { id: '502', title: 'Южный Округ', groups: [] },
-    { id: '503', title: 'Северный Округ', groups: [] },
-    { id: '504', title: 'Восточный Округ', groups: [] },
-    { id: '505', title: 'Западный Округ', groups: [] },
-    { id: '506', title: 'Приморский Округ', groups: [] },
+    { id: '501', title: 'Центральный', groups: [] },
+    { id: '502', title: 'Южный', groups: [] },
+    { id: '503', title: 'Северный', groups: [] },
+    { id: '504', title: 'Восточный', groups: [] },
+    { id: '505', title: 'Западный', groups: [] },
+    { id: '506', title: 'Приморский', groups: [] },
     { id: '507', title: 'Федеральный', groups: [] },
     { id: '601', title: 'Москва', groups: [] },
     { id: '602', title: 'Санкт-Петербург', groups: [] },
+  ];
+  const ADMIN_FORUM_POSTS = [
+    { id: '501', postId: '1144', url: 'https://forum.rodina-rp.com/threads/1144/' },
+    { id: '502', postId: '232756', url: 'https://forum.rodina-rp.com/threads/1144/post-232756' },
+    { id: '503', postId: '327643', url: 'https://forum.rodina-rp.com/threads/1144/post-327643' },
+    { id: '504', postId: '525255', url: 'https://forum.rodina-rp.com/threads/1144/post-525255' },
+    { id: '505', postId: '3059312', url: 'https://forum.rodina-rp.com/threads/1144/post-3059312' },
+    { id: '506', postId: '4065528', url: 'https://forum.rodina-rp.com/threads/1144/post-4065528' },
+    { id: '507', postId: '4495532', url: 'https://forum.rodina-rp.com/threads/1144/post-4495532' },
+    { id: '601', postId: '5652704', url: 'https://forum.rodina-rp.com/threads/1144/post-5652704' },
+    { id: '602', postId: '6319999', url: 'https://forum.rodina-rp.com/threads/1144/post-6319999' },
   ];
   // Цвета должностей в списке администрации
   const POS_COL = {
@@ -170,7 +182,7 @@
     'Администратор': ['#4169E1', '#6495ED'],
     'Пользователь': ['#9ca3af', '#6b7280'],
   };
-  const filtersFor = role => (role === 'Пользователь' ? ['probiv', 'virt'] : ['probiv', 'mech', 'virt']);
+  const filtersFor = role => ['probiv', 'virt', 'bans'];
   const LIMITS = [100, 500, 1000];
   const PER_OPTIONS = [100, 200, 500, 1000];
   const SERVERS = [
@@ -213,8 +225,8 @@
     ['auto', 'Продажа авто'], ['biz', 'Продажа бизнеса'], ['acc', 'Продажа аксессуара'],
     ['trans', 'Перевод'], ['lvl', 'Уровень игрока'],
   ];
-  const MSG_ID = { probiv: '#cl-msg-p', mech: '#cl-msg-m', virt: '#cl-msg-v' };
-  const KIND_TITLE = { virt: 'Вирты', probiv: 'Пробив', mech: 'Махинации' };
+  const MSG_ID = { probiv: '#cl-msg-p', mech: '#cl-msg-m', virt: '#cl-msg-v', bans: '#cl-msg-b' };
+  const KIND_TITLE = { virt: 'Вирты', probiv: 'Пробив', mech: 'Махинации', bans: 'Баны' };
   const BRANDS = ['Tesla', 'Ferrari', 'Porsche', 'Mitsubishi', 'BMW', 'Mercedes', 'Lada', 'Kia', 'Toyota', 'Nissan',
     'Mazda', 'Hyundai', 'Audi', 'IVECO', 'ВАЗ', 'ГАЗ', 'УАЗ', 'Ford', 'Honda', 'Volkswagen', 'Skoda', 'Lexus',
     'Chevrolet', 'Jeep', 'Subaru', 'Renault', 'Peugeot', 'Opel', 'Volvo', 'Land Rover', 'Jaguar', 'Mini'];
@@ -231,6 +243,15 @@
 
   /* ---------- История версий ---------- */
   const CHANGELOG = [
+    { version: '5.8.0', date: '11.12.2026', global: true, items: [
+      { type: 'Исправлено', text: 'Администрация загружается раздельно по девяти серверным постам форума' },
+      { type: 'Удалено', text: 'Махинатор убран из меню поиска и логирования' },
+      { type: 'Добавлено', text: 'Поиск банов за выбранную дату с отметкой и подсказкой по бану' },
+      { type: 'Добавлено', text: 'Аватар профиля используется как кнопка запуска; без аватара показывается первая буква ника' },
+      { type: 'Добавлено', text: 'Быстрые переключатели скрытия IP, денег и даты рядом с кнопкой применения' },
+      { type: 'Добавлено', text: 'Поиск общих IP у аккаунтов и примерное расстояние между геолокациями IP' },
+      { type: 'Изменено', text: 'Упрощены переходы и внешний вид интерфейса; кнопки остановки выровнены по центру' },
+    ] },
     { version: '5.7.0', date: '01.11.2026', global: true, items: [
       { type: 'Добавлено', text: 'Администрация разделена по серверам: 9 раскрывающихся списков, список по центру' },
       { type: 'Добавлено', text: 'Сердечко рядом с ником администратора с женским ником' },
@@ -267,7 +288,7 @@
     autoUpd: 'cl_auto_upd', autoTried: 'cl_auto_tried', lastSeen: 'cl_last_seen',
     perReq: 'cl_per_req', cd: 'cl_cd', cdVer: 'cl_cd_ver',
     saveLogs: 'cl_save_logs', saveFile: 'cl_save_file', allowDl: 'cl_allow_dl',
-    fx: 'cl_fx', jobs: 'cl_jobs', mechF: 'cl_mech_f', adminCache: 'cl_admin_cache',
+    fx: 'cl_fx', jobs: 'cl_jobs', mechF: 'cl_mech_f', adminCache: 'cl_admin_cache', adminServers: 'cl_admin_servers',
     posVer: 'cl_pos_ver', ownerInit: 'cl_owner_init', roleFix: 'cl_role_fix',
     char: 'cl_char', charTheme: 'cl_char_theme', btnScale: 'cl_btn_scale', warnOff: 'cl_warn_off',
   };
@@ -281,7 +302,7 @@
     perReq: 1000, cd: CD_DEF, cdVer: 0,
     saveLogs: false, saveFile: false, allowDl: false,
     fx: { type: 'snow', count: 10, speed: 10, color: 'auto', size: 100 },
-    jobs: [], adminCache: null,
+    jobs: [], adminCache: null, adminServers: {},
     mechF: { brand: '', accName: '', type: '', auto: [0, 0], biz: [0, 0], acc: [0, 0], trans: [0, 0], lvl: [0, 0] },
     posVer: 0, ownerInit: 0, roleFix: 0, char: 'makima', charTheme: true, btnScale: 1, warnOff: false,
   };
@@ -320,6 +341,15 @@
     transition:transform .4s var(--cl-ease)}
   #cl-btn:hover img{transform:scale(1.12)}
   #cl-btn.sleep img{filter:drop-shadow(0 3px 8px rgba(0,0,0,.6)) brightness(.7)}
+  #cl-btn{width:72px;height:72px;display:flex;align-items:center;justify-content:center;border-radius:50%;overflow:visible;transition:filter .25s ease,transform .25s var(--cl-ease)}
+  #cl-btn:hover{transform:scale(1.045)}
+  #cl-btn.sleep img{filter:none}
+  #cl-launch-avatar{width:64px;height:64px;display:flex;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,.52));pointer-events:none}
+  #cl-launch-avatar .cl-ring{padding:3px;max-width:100%;max-height:100%}
+  #cl-launch-avatar .cl-avimg,#cl-launch-avatar .cl-avl{width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:cover;border:0!important}
+  #cl-launch-avatar .cl-avl{display:flex;align-items:center;justify-content:center;font-size:28px!important;font-weight:900}
+  #cl-btn.sleep #cl-launch-avatar{filter:drop-shadow(0 3px 8px rgba(0,0,0,.6)) brightness(.8)}
   #cl-btn.b-yellow::after,#cl-btn.b-red::after{content:'';position:absolute;top:0;right:0;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 2px #000;animation:clPulseWarn 2s infinite}
   #cl-btn.b-yellow::after{background:var(--cl-warn)}
   #cl-btn.b-red::after{background:var(--cl-off);animation:clPulseOff 2s infinite}
@@ -690,6 +720,36 @@
   .sum .spend{color:#FF0000}
   .sum .diff{color:#ca8a04}
   .cl-deadtxt{font-size:15px;line-height:1.6;color:var(--cl-text);margin:0 0 12px}
+  /* Более спокойные переходы и минималистичные состояния */
+  #cl-panel{transition:opacity .28s ease,transform .32s var(--cl-ease),visibility 0s .32s}
+  #cl-panel.open{transition:opacity .28s ease,transform .32s var(--cl-ease),visibility 0s}
+  .cl-pane.act{animation:clPane .28s ease}
+  .cl-tab,.cl-btnp,.cl-mode,.cl-subtab,.tcard,.fcard,.cl-gear,.ver,.cl-card{transition-duration:.2s!important}
+  .cl-tab:hover,.tcard:hover,.fcard:hover{transform:none}
+  .cl-tab:hover svg,.tcard:hover svg,.fcard:hover .fico svg{transform:none}
+  .cl-tab.act svg{animation:none}
+  .cl-btnp.cl-stop{display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;
+    padding-left:18px!important;padding-right:18px!important;line-height:1.2!important}
+  .cl-stop{letter-spacing:.35px}
+  .cl-simwrap{position:relative;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .cl-simicon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;
+    color:#fff;background:#7c3aed;font-size:10px;font-style:normal;font-weight:900;cursor:help}
+  .cl-simtip{position:absolute;left:100%;top:50%;z-index:20;min-width:190px;max-width:300px;padding:9px 11px;margin-left:7px;
+    transform:translateY(-50%) translateX(-3px);opacity:0;visibility:hidden;white-space:normal;pointer-events:none;
+    border-radius:9px;background:#15131d;color:#fff;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 26px rgba(0,0,0,.3);
+    font:600 12px/1.5 'Segoe UI',sans-serif;transition:opacity .18s ease,transform .18s ease,visibility 0s .18s}
+  .cl-simwrap:hover .cl-simtip{opacity:1;visibility:visible;transform:translateY(-50%);transition-delay:0s}
+  .ban-row{margin:8px 18px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--cl-accent) 20%,transparent);border-radius:11px;background:var(--cl-field-bg)}
+  .ban-head{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--cl-head)}
+  .ban-head small{margin-left:auto;color:var(--cl-muted);font-size:12px;font-weight:700}
+  .ban-mark{display:inline-flex;align-items:center;justify-content:center;cursor:help;font-size:16px}
+  .ban-detail{margin-top:5px;color:var(--cl-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+  .cl-ip-distance-panel{margin:10px 18px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--cl-accent) 30%,transparent);border-radius:12px;background:var(--cl-field-bg)}
+  .cl-ip-distance-panel b{color:var(--cl-head)}
+  .cl-ip-distance-panel p{margin:5px 0;color:var(--cl-muted);font-size:13px}
+  .cl-ip-distance-row{padding:5px 0;border-top:1px solid color-mix(in srgb,var(--cl-accent) 12%,transparent);font-size:13px}
+  #f-mech,#f-mechf,.fcard[data-f="mech"]{display:none!important}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
   `;
 
   const ICON = {
@@ -864,23 +924,62 @@
      АДМИНИСТРАЦИЯ: подсветка в результатах
      ========================================================= */
   // Для подсветки в результатах берём встроенный список, списки по серверам и список с форума
+  function serverAdminGroups(server) {
+    const saved = cfg('adminServers') || {};
+    const groups = saved[server.id];
+    return Array.isArray(groups) && groups.length ? groups : server.groups;
+  }
   function allAdmins() {
     const out = [];
     ADMIN_STAFF.forEach(g => g.people.forEach(p => out.push(p)));
-    ADMIN_SERVERS.forEach(s => s.groups.forEach(g => g.people.forEach(p => out.push(p))));
-    const c = cfg('adminCache');
-    if (c && c.length) c.forEach(g => g.people.forEach(p => out.push(p)));
+    ADMIN_SERVERS.forEach(server => serverAdminGroups(server).forEach(g => g.people.forEach(p => out.push(p))));
+    const old = cfg('adminCache');
+    if (old && old.length) old.forEach(g => g.people.forEach(p => out.push(p)));
     return out;
   }
   const W = 'A-Za-zА-Яа-яЁё0-9_';
   const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Регулярка подсветки строится заново: ники админов, марки, ID, деньги и т.д.
   let HL_CACHE = null;
+  let SIMILAR_BY_NICK = {};
+  let SIMILAR_NICKS = [];
+  function buildSimilarAccountIndex(job) {
+    const byIp = new Map();
+    (job.rows || []).forEach(row => {
+      const action = String(row.a || '');
+      const ips = [...new Set([...(row.ips || []), ...(action.match(IP_RE) || [])])];
+      if (!ips.length) return;
+      const names = new Set();
+      const re = /(?:игрок(?:у|а)?|аккаунт(?:у|а)?)\s+([A-Za-z][\w.-]{2,})/gi;
+      let m;
+      while ((m = re.exec(action))) names.add(m[1]);
+      const legacy = whoOf(action);
+      if (legacy && legacy !== '?') names.add(legacy);
+      if (!names.size) return;
+      ips.forEach(ip => {
+        if (!byIp.has(ip)) byIp.set(ip, new Map());
+        names.forEach(name => byIp.get(ip).set(name.toLowerCase(), name));
+      });
+    });
+    SIMILAR_BY_NICK = {};
+    byIp.forEach((names, ip) => {
+      if (names.size < 2) return;
+      const list = [...names.values()];
+      list.forEach(name => {
+        const key = name.toLowerCase();
+        if (!SIMILAR_BY_NICK[key]) SIMILAR_BY_NICK[key] = { accounts: new Set(), ips: new Set() };
+        list.filter(other => other.toLowerCase() !== key).forEach(other => SIMILAR_BY_NICK[key].accounts.add(other));
+        SIMILAR_BY_NICK[key].ips.add(ip);
+      });
+    });
+    SIMILAR_NICKS = Object.keys(SIMILAR_BY_NICK).sort((a, b) => b.length - a.length);
+  }
   function hlRe() {
     if (HL_CACHE) return HL_CACHE;
     const names = new Set();
     allAdmins().forEach(p => { names.add(p[0]); names.add(p[1]); });
     const admList = [...names].sort((a, b) => b.length - a.length).map(escRe).join('|') || '(?!)';
+    const similarList = SIMILAR_NICKS.map(escRe).join('|') || '(?!)';
     const brands = BRANDS.map(b => escRe(b).replace(/ /g, '\\s+')).join('|');
     const src =
       `(\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b)` +                                 // 1 IP
@@ -889,7 +988,8 @@
       `|(\\((?:ID|id):\\s*\\d+\\))` +                                          // 4 ID скина и машины
       `|((?<![${W}])(?:${admList})(?![${W}]))` +                                // 5 администратор по нику
       `|((?<![${W}])(?:${brands})(?![${W}])(?:\\s+[A-Za-zА-Яа-я]{0,4}\\d[\\w-]*)*)` + // 6 марка и модель
-      `|(Администратор\\s+)([^\\s,.:;()\\[\\]<>]+)`;                             // 7-8 Администратор ник
+      `|(Администратор\\s+)([^\\s,.:;()\\[\\]<>]+)` +                             // 7-8 Администратор ник
+      `|((?<![${W}])(?:${similarList})(?![${W}]))`;                               // 9 схожие аккаунты по IP
     HL_CACHE = new RegExp(src, 'gi');
     return HL_CACHE;
   }
@@ -974,7 +1074,7 @@
   }
   function markIp(idx) {
     document.querySelectorAll('[data-cl-ip]').forEach(e => e.removeAttribute('data-cl-ip'));
-    if (!working() || !cfg('ipHide') || !idx || !idx.ip) return;
+    if (!working() || !idx || !idx.ip) return;
     const cells = [...document.querySelectorAll('table tbody tr')].map(tr => tr.children[idx.ip - 1]).filter(Boolean);
     let n = 0;
     cells.forEach(c => [c, ...c.querySelectorAll('*')].forEach(el => {
@@ -994,8 +1094,49 @@
     document.body.classList.toggle('cl-money-hide', working() && cfg('moneyHide'));
     document.body.classList.toggle('cl-date-hide', working() && cfg('dateHide'));
   }
+  function ensureQuickPrivacyControls() {
+    if (!working()) return;
+    const candidates = [...document.querySelectorAll('button,input[type=submit],input[type=button]')];
+    const apply = candidates.find(el => /применить|apply/i.test(String(el.innerText || el.value || el.textContent || '').trim()));
+    if (!apply) return;
+    let wrap = document.querySelector('.cl-quick-privacy[data-cl-privacy="1"]');
+    if (!wrap || !wrap.isConnected) {
+      wrap = document.createElement('span');
+      wrap.className = 'cl-quick-privacy';
+      wrap.dataset.clPrivacy = '1';
+      wrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 6px 8px;vertical-align:middle';
+      wrap.addEventListener('click', event => {
+        const button = event.target.closest('button[data-cl-toggle]');
+        if (!button) return;
+        const key = ({ ip: 'ipHide', money: 'moneyHide', date: 'dateHide' })[button.dataset.clToggle];
+        if (!key) return;
+        setCfg(key, !cfg(key));
+        syncSite(true);
+      });
+      apply.insertAdjacentElement('afterend', wrap);
+    }
+    const labels = [['ip', 'IP'], ['money', 'Деньги'], ['date', 'Дата']];
+    labels.forEach(([key, label]) => {
+      let button = wrap.querySelector(`button[data-cl-toggle="${key}"]`);
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.clToggle = key;
+        button.style.cssText = 'appearance:none;border:1px solid rgba(120,120,120,.35);border-radius:7px;padding:6px 9px;background:rgba(127,127,127,.09);color:inherit;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer';
+        wrap.appendChild(button);
+      }
+      const hidden = !!cfg(({ ip: 'ipHide', money: 'moneyHide', date: 'dateHide' })[key]);
+      const caption = `${label}: ${hidden ? 'скрыты' : 'видны'}`;
+      if (button.textContent !== caption) button.textContent = caption;
+      button.setAttribute('aria-pressed', String(hidden));
+      button.title = `${hidden ? 'Показать' : 'Скрыть'} ${label.toLowerCase()}`;
+      button.style.borderColor = hidden ? 'rgba(124,58,237,.7)' : 'rgba(120,120,120,.35)';
+      button.style.background = hidden ? 'rgba(124,58,237,.13)' : 'rgba(127,127,127,.09)';
+    });
+  }
   function syncSite(force) {
     syncBody();
+    ensureQuickPrivacyControls();
     const idx = working() ? colIdx() : null;
     curIdx = idx;
     const key = idx ? `${idx.ip}|${idx.money}|${idx.date}` : '';
@@ -1219,11 +1360,24 @@
   }
 
   const DOT = { ok: 'ok', warn: 'warn', red: 'off' };
-  const btnSize = () => ({ w: btn.offsetWidth || 56, h: btn.offsetHeight || 84 });
+  const btnSize = () => ({ w: btn.offsetWidth || 70, h: btn.offsetHeight || 70 });
+  function renderLauncherAvatar() {
+    const root = q('#cl-launch-avatar');
+    if (!root) return;
+    const acc = getAcc();
+    const size = Math.round(62 * clamp(+cfg('btnScale') || 1, 0.4, 2.5));
+    root.style.width = size + 'px';
+    root.style.height = size + 'px';
+    root.innerHTML = ringAv(acc, size);
+    root.title = acc && acc.avatar ? `Аватар профиля: ${acc.nick}` : `Аватар профиля · ${((acc && acc.nick) || '?')[0].toUpperCase()}`;
+  }
   function applyChar() {
-    const img = q('#cl-char');
-    img.src = charImg(currentChar());
-    img.style.height = Math.round(84 * clamp(+cfg('btnScale') || 1, 0.4, 2.5)) + 'px';
+    renderLauncherAvatar();
+    if (btn) {
+      const size = Math.round(70 * clamp(+cfg('btnScale') || 1, 0.4, 2.5));
+      btn.style.width = size + 'px';
+      btn.style.height = size + 'px';
+    }
   }
   function placeBubble() {
     const r = btn.getBoundingClientRect();
@@ -1427,6 +1581,7 @@
     q('#cl-cover').style.cssText = acc && acc.banner ? bgFitStyle(acc.banner, bnFitOf(acc)) : '';
     q('#cl-av').innerHTML = ringAv(acc, 124);
     q('#cl-profbtn-av').innerHTML = ringAv(acc, 40);
+    renderLauncherAvatar();
     const nick = q('#cl-pnick');
     nick.textContent = acc ? acc.nick : 'Гость';
     nick.className = 'cl-nick' + (acc && !plain ? ' role' : '');
@@ -1513,7 +1668,8 @@
     setRange('cl-fx-speed', ' сек', fx.speed);
     setRange('cl-fx-size', '%', fx.size || 100);
     qa('input[name="cl-char"]').forEach(r => { r.checked = r.value === cfg('char'); });
-    q('#cl-chartheme').checked = !!cfg('charTheme');
+    const charThemeInput = q('#cl-chartheme');
+    if (charThemeInput) charThemeInput.checked = !!cfg('charTheme');
     setRange('cl-scale', '%', Math.round((+cfg('btnScale') || 1) * 100));
     renderThemeSecs();
   }
@@ -1963,7 +2119,14 @@
     if (name === 'filters') showFilter(null);
     if (name === 'settings') showTech(null);
     if (name === 'logs') renderLogs();
-    if (name === 'admin') renderAdmin();
+    if (name === 'admin') {
+      renderAdmin();
+      const saved = cfg('adminServers') || {};
+      if (!adminAutoTried && ADMIN_SERVERS.some(server => !Array.isArray(saved[server.id]) || !saved[server.id].length)) {
+        adminAutoTried = true;
+        reloadAdmins(false);
+      }
+    }
     if (name === 'home') renderHomeStars();
   }
   function activateTab(name, instant) {
@@ -2024,12 +2187,12 @@
       </div>`;
     const runRow = (kind, goId, goLabel) => `
       <div class="cl-center"><button class="cl-btnp" id="${goId}">${goLabel}</button></div>
-      <div class="cl-center"><button class="cl-btnp sec cl-stop" data-kind="${kind}">Стоп</button><button class="cl-btnp sec cl-res" data-kind="${kind}">Продолжить</button></div>`;
+      <div class="cl-center"><button class="cl-btnp sec cl-stop" data-kind="${kind}">СТОП</button><button class="cl-btnp sec cl-res" data-kind="${kind}">Продолжить</button></div>`;
 
     ui.innerHTML = `
       <style>${CSS}</style>
       <div id="cl-btn" title="CustomLogs — клик: меню, Alt + тяни: перемещение">
-        <img id="cl-char" src="" alt="">
+        <div id="cl-launch-avatar"></div>
         <div class="cl-zzz"><span>z</span><span>z</span><span>Z</span></div>
       </div>
       <div class="cl-bubble" id="cl-bubble"><span class="cl-dot ok" id="cl-bubble-dot"></span><span id="cl-bubble-text"></span></div>
@@ -2336,10 +2499,9 @@
               <div id="t-s-mode" class="t-view">
                 <div class="cl-top"><button class="cl-btnp small sec" data-tback="script">← Назад</button><div class="cl-title-sm">Режим</div></div>
                 <div class="th-sec" style="margin-top:0">
-                  <div class="cl-sec">Иконка запуска меню скрипта</div>
-                  <div class="chars">${charCards}</div>
-                  <label class="cl-sw"><span>Оформление скрипта под персонажа</span><input type="checkbox" id="cl-chartheme"></label>
-                  ${prop('cl-scale', 'Размер персонажа на кнопке', 40, 250, 5, 100, '%')}
+                  <div class="cl-sec">Аватар кнопки запуска</div>
+                  <div class="cl-hint2">Используется аватарка из раздела «Профиль». Если изображения нет, на кнопке будет круг с первой буквой ника.</div>
+                  ${prop('cl-scale', 'Размер аватарки на кнопке', 40, 250, 5, 100, '%')}
                 </div>
               </div>
 
@@ -2361,9 +2523,20 @@
               <div id="f-menu" class="f-view menu-center act">
                 <div class="fcards">
                   <div class="fcard" data-f="probiv"><div class="fico">${ICON.search}</div><b>Пробив</b></div>
-                  <div class="fcard" data-f="mech"><div class="fico">${ICON.chain}</div><b>Махинатор</b></div>
+                  <div class="fcard" data-f="bans"><div class="fico">${ICON.doc}</div><b>Баны по дате</b></div>
                   <div class="fcard" data-f="virt"><div class="fico">${ICON.dollar}</div><b>Вирты</b></div>
                 </div>
+              </div>
+
+              <div id="f-bans" class="f-view">
+                <div class="cl-top"><button class="cl-btnp small sec" data-back>← Поиск</button><div class="cl-title-sm">Баны за выбранную дату</div></div>
+                <div class="cl-card" style="margin-top:12px">
+                  <label class="cl-lbl" for="cl-ban-date">Дата логов</label>
+                  <input class="cl-in" id="cl-ban-date" type="date" value="${dayKey(new Date())}">
+                  <div class="cl-hint2">Разбираются записи о выдаче и снятии банов за выбранный день. Знак ⛔ отмечает бан, который по найденным записям ещё действовал на конец дня.</div>
+                </div>
+                ${runRow('bans', 'cl-bans-go', 'Проверить баны')}
+                <div class="cl-msg" id="cl-msg-b"></div>
               </div>
 
               <div id="f-probiv" class="f-view">
@@ -2457,7 +2630,7 @@
               <div class="cl-tsub">
                 <div class="cl-subtab act" data-lkind="virt">Вирты</div>
                 <div class="cl-subtab" data-lkind="probiv">Пробив</div>
-                <div class="cl-subtab" data-lkind="mech">Махинации</div>
+                <div class="cl-subtab" data-lkind="bans">Баны</div>
               </div>
               <div id="cl-logs"></div>
             </div>
@@ -2465,7 +2638,7 @@
             <div class="cl-pane" data-pane="admin">
               <div class="cl-top">
                 <div class="cl-title-sm">Администрация</div>
-                <button class="cl-btnp small sec" id="cl-adm-reload" title="Обновить список с форума" style="margin-left:auto">⟳ Обновить список</button>
+                <button class="cl-btnp small sec" id="cl-adm-reload" title="Загрузить девять серверных списков с форума" style="margin-left:auto">⟳ Обновить список</button>
               </div>
               <div class="cl-msg" id="cl-adm-msg"></div>
               <div id="cl-admlist"></div>
@@ -2482,7 +2655,6 @@
               <div class="cl-card">
                 <div class="cl-sec">Если вы нашли свою причину, то обратитесь сюда:</div>
                 <div class="cl-contacts">
-                  <a class="cl-link" href="https://vk.com/hikaruya" target="_blank" rel="noopener noreferrer">VK · vk.com/hikaruya</a>
                   <a class="cl-link" href="https://t.me/customspb" target="_blank" rel="noopener noreferrer">Telegram · @customspb</a>
                 </div>
               </div>
@@ -2517,6 +2689,7 @@
           <div class="cl-whead-btns" id="cl-winbtns">
             <button class="cl-btnp small sec" id="cl-wselall">Выбрать всё</button>
             <button class="cl-btnp small sec" id="cl-wcopy" disabled>Копировать выбранное (0)</button>
+            <button class="cl-btnp small sec" id="cl-ip-distance" title="IP-адреса будут отправлены в сервис геолокации ipwho.is">Сравнить IP (км)</button>
             <button class="cl-btnp small sec" id="cl-wall">Скачать всё</button>
             <span class="cl-x" id="cl-wclose">✕</span>
           </div>
@@ -2656,7 +2829,7 @@
     applyChar();
     const saved = cfg('btnPos');
     if (saved) setBtnPos(saved.x, saved.y);
-    q('#cl-char').addEventListener('load', keepBtn);
+    requestAnimationFrame(keepBtn);
 
     /* Вход и регистрация */
     const authMsg = s => { q('#cl-a-msg').textContent = s; };
@@ -2697,13 +2870,15 @@
     q('#cl-p-go').onclick = startProbiv;
     q('#cl-m-go').onclick = startMech;
     q('#cl-v-go').onclick = startVirt;
+    q('#cl-bans-go').onclick = startBans;
+    q('#cl-ip-distance').onclick = compareIpDistances;
     q('#cl-mf-open').onclick = () => { renderMechFilters(); showFilter('mechf'); };
     q('#cl-mf-back').onclick = () => showFilter('mech');
     q('#cl-mf-save').onclick = () => { saveMechFilters(); showFilter('mech'); };
     qa('.cl-stop').forEach(b => b.onclick = () => {
       if (!isBusy() || curKind !== b.dataset.kind) return;
       stopFlag = true;
-      b.textContent = 'Останавливаю…';
+      b.textContent = 'ОСТАНАВЛИВАЮ…';
       b.disabled = true;
       setMsg('Останавливаю на текущей пачке…');
     });
@@ -2756,7 +2931,7 @@
     });
 
     /* Администрация: перезагрузка списка с форума */
-    q('#cl-adm-reload').onclick = reloadAdmins;
+    q('#cl-adm-reload').onclick = () => reloadAdmins(true);
 
     /* Профиль */
     q('#cl-goacc').onclick = openAccount;
@@ -2900,7 +3075,8 @@
       applyChar();
       keepBtn();
     });
-    q('#cl-chartheme').onchange = e => {
+    const charThemeInput = q('#cl-chartheme');
+    if (charThemeInput) charThemeInput.onchange = e => {
       setCfg('charTheme', e.target.checked);
       if (e.target.checked) applyCharTheme(currentChar());
     };
@@ -2966,21 +3142,79 @@
     q('#cl-wtitle').textContent = title;
     q('#cl-win .cl-wbody').innerHTML = html;
     q('#cl-winbtns').style.display = job ? '' : 'none';
+    const distanceButton = q('#cl-ip-distance');
+    if (distanceButton) distanceButton.disabled = !job || !job.rows.some(row => ((row.ips || []).length || (String(row.a || '').match(IP_RE) || []).length));
     q('#cl-wselall').textContent = 'Выбрать всё';
     updCopyBtn();
     q('#cl-win').classList.add('open');
   }
   function showJob(job) {
     job.rows.forEach((r, i) => { r.i = i; });
-    const title = `${KIND_TITLE[job.kind]}: ${job.title}` + (job.done ? '' : ' (не завершено)');
+    buildSimilarAccountIndex(job);
+    resetHl();
+    const title = `${KIND_TITLE[job.kind] || 'Логи'}: ${job.title}` + (job.done ? '' : ' (не завершено)');
     const found = `<div class="found">Найдено строк: ${job.rows.length}<span>просмотрено строк: ${job.scanned || 0}</span></div>`;
     const note = job.rows.length > MAX_RENDER
       ? `<div class="note">Показаны первые ${MAX_RENDER} строк из ${job.rows.length}. Полный список скачивается кнопкой «Скачать всё».</div>` : '';
     let body;
     if (job.kind === 'probiv') body = renderProbivHtml(job);
     else if (job.kind === 'mech') body = renderMechHtml(job) || '<div class="info">Подозрительных действий не найдено</div>';
+    else if (job.kind === 'bans') body = renderBansHtml(job);
     else body = renderVirtHtml(job);
     showWin(title, found + note + body, job);
+  }
+  const GEO_CACHE_KEY = 'cl_ip_geo_cache_v1';
+  let GEO_CACHE = GM_getValue(GEO_CACHE_KEY, {}) || {};
+  function lookupIpGeo(ip) {
+    if (GEO_CACHE[ip]) return Promise.resolve(GEO_CACHE[ip]);
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url: `https://ipwho.is/${encodeURIComponent(ip)}`, timeout: 12000,
+        onload: response => {
+          try {
+            const data = JSON.parse(response.responseText || '{}');
+            if (response.status !== 200 || data.success === false || !Number.isFinite(+data.latitude) || !Number.isFinite(+data.longitude))
+              throw new Error(data.message || `HTTP ${response.status}`);
+            const result = { lat: +data.latitude, lon: +data.longitude, city: data.city || '', region: data.region || '', country: data.country || '' };
+            GEO_CACHE[ip] = result;
+            GM_setValue(GEO_CACHE_KEY, GEO_CACHE);
+            resolve(result);
+          } catch (error) { reject(error); }
+        },
+        onerror: () => reject(new Error('нет связи с сервисом геолокации')),
+        ontimeout: () => reject(new Error('тайм-аут геолокации')),
+      });
+    });
+  }
+  function distanceKm(a, b) {
+    const rad = value => value * Math.PI / 180;
+    const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+  async function compareIpDistances() {
+    if (!shownJob) return;
+    const ips = [...new Set(shownJob.rows.flatMap(row => [...(row.ips || []), ...(String(row.a || '').match(IP_RE) || [])]))].slice(0, 20);
+    const body = q('#cl-win .cl-wbody');
+    let panelBox = body.querySelector('.cl-ip-distance-panel');
+    if (!panelBox) { panelBox = document.createElement('div'); panelBox.className = 'cl-ip-distance-panel'; body.prepend(panelBox); }
+    if (ips.length < 2) { panelBox.innerHTML = '<b>Недостаточно адресов</b><p>Для сравнения нужно минимум два разных IP в результатах.</p>'; return; }
+    if (!window.confirm('Для расчёта примерного расстояния адреса IP будут отправлены стороннему сервису ipwho.is. Продолжить?')) return;
+    panelBox.innerHTML = '<b>Определяю примерные координаты IP…</b><p>Будут обработаны первые 20 уникальных адресов. Скрытие IP в таблице не влияет на исходные данные.</p>';
+    const results = [];
+    for (const ip of ips) {
+      try { results.push({ ip, geo: await lookupIpGeo(ip) }); }
+      catch (error) { results.push({ ip, error: error.message }); }
+    }
+    const valid = results.filter(result => result.geo);
+    if (valid.length < 2) { panelBox.innerHTML = '<b>Не удалось сравнить IP</b><p>Сервис не определил местоположение как минимум двух адресов.</p>'; return; }
+    const base = valid[0];
+    const place = geo => [geo.city, geo.region, geo.country].filter(Boolean).join(', ') || 'местоположение не указано';
+    const rows = valid.slice(1).map(item => `<div class="cl-ip-distance-row">${esc(item.ip)} · ${esc(place(item.geo))} — <b>${Math.round(distanceKm(base.geo, item.geo)).toLocaleString('ru-RU')} км</b></div>`).join('');
+    const errors = results.filter(result => result.error).map(result => `${result.ip}: ${result.error}`).join('; ');
+    panelBox.innerHTML = `<b>Примерное расстояние между IP</b><p>Точка отсчёта: ${esc(base.ip)} · ${esc(place(base.geo))}</p>${rows}` +
+      (errors ? `<p>Не удалось определить: ${esc(errors)}</p>` : '') +
+      '<p>Это расстояние между примерными геолокациями IP, а не между устройствами. VPN, мобильные сети и провайдеры могут сильно влиять на результат.</p>';
   }
   function rowsHtml(list) {
     return list.slice(0, MAX_RENDER).map(r => rowHtml(r.t, rowText(r.a), r.i)).join('');
@@ -3015,6 +3249,33 @@
       `${rowText(o.a)}<span class="${o.sign === '+' ? 'plus' : 'minus'}">${o.sign === '+' ? '+' : '−'}${fmtPlain(o.amt)}</span>`, o.i)).join('');
     return sum + `<div class="sec">Операции с деньгами<i>${ops.length}</i></div>` + (list || '<div class="info">Операций с деньгами за период не найдено</div>');
   }
+  function renderBansHtml(job) {
+    const events = [...job.rows].sort((a, b) => String(a.t).localeCompare(String(b.t)));
+    const issued = events.filter(event => event.event === 'ban');
+    const lifted = events.filter(event => event.event === 'unban');
+    if (!issued.length) return '<div class="info">Записи о выдаче банов за выбранную дату не найдены</div>';
+    const endOfDay = parseDT(job.to);
+    const asOf = endOfDay ? endOfDay.getTime() : Date.now();
+    const sameBan = (ban, unban) => {
+      const sameNick = ban.nick !== '?' && unban.nick !== '?' && ban.nick.toLowerCase() === unban.nick.toLowerCase();
+      const sameIp = (ban.ips || []).some(ip => (unban.ips || []).includes(ip));
+      return sameNick || sameIp;
+    };
+    const rows = issued.map(ban => {
+      const canceled = lifted.find(unban => unban.t >= ban.t && sameBan(ban, unban));
+      const termActive = ban.permanent ? true : (ban.expiresAt === null ? null : ban.expiresAt > asOf);
+      const active = !canceled && termActive === true;
+      const status = canceled ? `Снят ${canceled.t}` : termActive === false ? 'Срок истёк' : termActive === null ? 'Срок не распознан — проверь вручную' : 'Активен на конец даты';
+      const tooltip = `Ник: ${ban.nick}\nДата: ${ban.t}\nКто забанил: ${ban.admin}\nСтатус: ${status}`;
+      const mark = active ? `<span class="ban-mark" title="${esc(tooltip)}">⛔</span>` : '';
+      const term = ban.permanent ? 'Навсегда' : ban.expiresAt ? `До ${dateTimeRu(ban.expiresAt)}` : 'Срок не определён';
+      return `<div class="ban-row"><div class="ban-head"><span>${esc(ban.nick)}</span>${mark}<small>${esc(status)}</small></div>
+        <div class="ban-detail">Дата: ${esc(ban.t)} · Выдал: ${esc(ban.admin)} · ${esc(term)}</div>
+        <div class="ban-detail">${hl(ban.a)}</div></div>`;
+    }).join('');
+    return `<div class="note">Показаны баны, выданные в выбранный день. Статус оценивается по сроку и событиям снятия бана, найденным в этом же периоде. Баны, выданные раньше выбранной даты, в этот список не входят.</div>${rows}`;
+  }
+
   function downloadShown() {
     if (!shownJob) return;
     const status = shownJob.done ? 'готово' : 'остановлено';
@@ -3040,50 +3301,128 @@
     const box = q('#cl-admlist');
     if (!box) return;
     const open = new Set(qa('details[open]', box).map(d => d.dataset.id));
-    const cnt = groups => groups.reduce((n, g) => n + g.people.length, 0);
-    const total = ADMIN_SERVERS.reduce((n, s) => n + cnt(s.groups), 0);
+    const cnt = groups => groups.reduce((n, g) => n + (g.people || []).length, 0);
+    const data = ADMIN_SERVERS.map(server => ({ ...server, loadedGroups: serverAdminGroups(server) }));
+    const total = data.reduce((n, server) => n + cnt(server.loadedGroups), 0);
     const block = (id, title, groups) => `
       <details class="ver" data-id="${id}"${open.has(id) ? ' open' : ''}>
         <summary><span>${esc(title)}</span><small>${cnt(groups)}</small></summary>
         <div class="ver-body adm-center">${admGroups(groups)}</div>
       </details>`;
-    const forum = cfg('adminCache');
     box.innerHTML = `<div class="cl-cap" style="text-align:center">Общее количество администраторов — ${total} чел.</div>` +
-      ADMIN_SERVERS.map(s => block(s.id, s.title, s.groups)).join('') +
-      (forum && forum.length ? block('forum', 'Список с форума', forum) : '');
+      data.map(server => block(server.id, server.title, server.loadedGroups)).join('');
   }
-  // Перезагрузка списка с форума: ищем строки вида «Ник [короткое имя] — должность»
-  async function reloadAdmins() {
-    const msg = q('#cl-adm-msg');
-    msg.textContent = 'Загружаю список с форума…';
-    try {
-      const html = await fetchPage2(FORUM_URL);
-      const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
-        .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ');
-      const re = /([A-Za-z][\w.]{2,})\s*\[([^\]\n]{1,30})\]\s*[–—-]\s*([^\n]{2,80})/g;
-      const found = [];
-      let m;
-      while ((m = re.exec(text))) found.push([m[1], m[2].trim(), m[3].trim()]);
-      if (found.length < 5) {
-        msg.textContent = 'Не удалось разобрать список на форуме, оставлен прежний. Проверь пост вручную.';
-        return;
-      }
-      const seen = new Set();
-      const people = found.filter(p => !seen.has(p[0]) && seen.add(p[0]));
-      setCfg('adminCache', [{ title: 'Список с форума', people }]);
-      resetHl();
-      renderAdmin();
-      msg.textContent = `Список обновлён: ${people.length} чел.`;
-    } catch (e) {
-      msg.textContent = 'Не удалось загрузить: ' + e.message;
+
+  function parseAdminGroups(html, postId) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const selectors = postId === '1144' ? [] : [
+      `#js-post-${postId} .bbWrapper`, `#post-${postId} .bbWrapper`,
+      `[data-content="post-${postId}"] .bbWrapper`, `[data-lb-id="post-${postId}"] .bbWrapper`,
+      `#js-post-${postId}`, `#post-${postId}`,
+    ];
+    let body = null;
+    for (const selector of selectors) { body = doc.querySelector(selector); if (body) break; }
+    if (!body) {
+      const posts = [...doc.querySelectorAll('.message--post, article[id*="post-"]')];
+      const target = posts.find(el => (el.id || '').includes(postId));
+      body = target ? (target.querySelector('.bbWrapper') || target) : null;
     }
+    if (!body && postId === '1144') body = doc.querySelector('.message--post .bbWrapper') || doc.querySelector('.bbWrapper');
+    if (!body) return [];
+
+    const found = [];
+    const add = (nick, short, position) => {
+      nick = String(nick || '').trim();
+      short = String(short || '').trim();
+      position = String(position || '').replace(/\s+/g, ' ').trim();
+      if (!/^[A-Za-z][A-Za-z0-9_.-]{2,}$/.test(nick) || !position || position.length > 140) return;
+      if (!short) short = nick.split(/[_.-]/)[0];
+      if (found.some(x => x[0].toLowerCase() === nick.toLowerCase())) return;
+      found.push([nick, short, position]);
+    };
+    body.querySelectorAll('tr').forEach(tr => {
+      const cells = [...tr.querySelectorAll('th,td')].map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (cells.length >= 3) add(cells[0], cells[1], cells.slice(2).join(' — '));
+      else if (cells.length === 2) {
+        const m = cells[0].match(/^([A-Za-z][A-Za-z0-9_.-]{2,})\s*\[([^\]]{1,30})\]$/);
+        if (m) add(m[1], m[2], cells[1]);
+        else if (/^[A-Za-z][A-Za-z0-9_.-]{2,}$/.test(cells[0]) && /админ|куратор|хелпер|следящ|помощник|руковод|модератор|га|event|гс\b|згс/i.test(cells[1])) add(cells[0], '', cells[1]);
+      }
+    });
+    const text = (body.innerText || body.textContent || '').replace(/\u00a0/g, ' ').replace(/\r/g, '\n');
+    const patterns = [
+      /([A-Za-z][A-Za-z0-9_.-]{2,})\s*\[\s*([^\]\n]{1,30})\s*\]\s*(?:[—–-]|:)\s*([^\n\r]{2,140})/g,
+      /([A-Za-z][A-Za-z0-9_.-]{2,})\s*[—–-]\s*([^\n\r]{2,60})\s*[—–-]\s*([^\n\r]{2,100})/g,
+      /^[\s•·*\-]*([A-Za-z][A-Za-z0-9_.-]{2,})\s*[—–:：]\s*([^\n\r]{2,140})$/gm,
+    ];
+    patterns.forEach((re, index) => {
+      let m;
+      while ((m = re.exec(text))) {
+        if (index === 0) add(m[1], m[2], m[3]);
+        else if (index === 1) add(m[1], '', `${m[2]} — ${m[3]}`);
+        else if (/админ|куратор|хелпер|следящ|помощник|руковод|модератор|га|event|гс\b|згс/i.test(m[2])) add(m[1], '', m[2]);
+      }
+    });
+    if (!found.length) {
+      body.querySelectorAll('li,p').forEach(el => {
+        const line = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+        const m = line.match(/^([A-Za-z][A-Za-z0-9_.-]{2,})\s*\[([^\]]{1,30})\]\s*(?:[—–-]|:)\s*(.{2,140})$/);
+        if (m) add(m[1], m[2], m[3]);
+      });
+    }
+    if (!found.length) return [];
+    const grouped = new Map();
+    found.forEach(person => {
+      const title = person[2];
+      const key = title.toLocaleLowerCase('ru');
+      if (!grouped.has(key)) grouped.set(key, { title, people: [] });
+      grouped.get(key).people.push(person);
+    });
+    return [...grouped.values()];
+  }
+
+  let adminLoadPromise = null;
+  let adminAutoTried = false;
+  async function reloadAdmins(manual = true) {
+    if (adminLoadPromise) return adminLoadPromise;
+    const msg = q('#cl-adm-msg');
+    if (msg) msg.textContent = 'Загружаю списки по серверам…';
+    adminLoadPromise = (async () => {
+      const loaded = {};
+      const errors = [];
+      for (const source of ADMIN_FORUM_POSTS) {
+        try {
+          const html = await fetchPage2(source.url);
+          const groups = parseAdminGroups(html, source.postId);
+          if (groups.length) loaded[source.id] = groups;
+          else errors.push(ADMIN_SERVERS.find(x => x.id === source.id)?.title || source.id);
+        } catch (error) {
+          errors.push(`${source.id}: ${error.message}`);
+        }
+        await new Promise(resolve => setTimeout(resolve, 220));
+      }
+      const count = Object.keys(loaded).length;
+      if (count) {
+        setCfg('adminServers', { ...(cfg('adminServers') || {}), ...loaded });
+        resetHl();
+        renderAdmin();
+      }
+      if (msg) {
+        if (!count) msg.textContent = 'Форум не отдал содержимое постов. Проверь доступ к форуму и попробуй обновить список ещё раз.';
+        else msg.textContent = `Обновлено серверов: ${count}/9.${errors.length ? ' Не удалось прочитать: ' + errors.join(', ') : ' Все списки загружены.'}`;
+      }
+      return count;
+    })();
+    try { return await adminLoadPromise; }
+    finally { adminLoadPromise = null; }
   }
   function fetchPage2(url) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
-        method: 'GET', url, nocache: true,
-        onload: r => (r.status === 200 ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status))),
+        method: 'GET', url, nocache: true, timeout: 25000, anonymous: false, withCredentials: true,
+        onload: response => response.status === 200 ? resolve(response.responseText) : reject(new Error('HTTP ' + response.status)),
         onerror: () => reject(new Error('нет связи с форумом')),
+        ontimeout: () => reject(new Error('время ожидания форума истекло')),
       });
     });
   }
@@ -3123,7 +3462,7 @@
     qa(`.cl-stop[data-kind="${kind}"]`).forEach(b => {
       b.classList.toggle('on', on);
       b.disabled = false;
-      b.textContent = 'Стоп';
+      b.textContent = 'СТОП';
     });
   }
   function gate() {
@@ -3202,7 +3541,7 @@
     const low = r.full.toLowerCase();
     if (P.nick && !low.includes(P.nick.toLowerCase())) return [];
     if (P.kws.length && !fuzzyHit(low, P.kws)) return [];
-    return [{ t: r.time, a: r.action }];
+    return [{ t: r.time, a: r.action, ips: r.full.match(IP_RE) || [] }];
   }
   function virtMatch(P, r) {
     const a = r.action;
@@ -3210,8 +3549,8 @@
     if (/комисси/i.test(a)) return [];
     const amt = parseMoney(a);
     if (!amt) return [];
-    if (SPEND_RE.test(a)) return [{ t: r.time, a, amt, sign: '-' }];
-    if (EARN_RE.test(a)) return [{ t: r.time, a, amt, sign: '+' }];
+    if (SPEND_RE.test(a)) return [{ t: r.time, a, amt, sign: '-', ips: r.full.match(IP_RE) || [] }];
+    if (EARN_RE.test(a)) return [{ t: r.time, a, amt, sign: '+', ips: r.full.match(IP_RE) || [] }];
     return [];
   }
   // Махинатор: ключевые слова ищутся во всей строке, с учётом форм слова и опечаток
@@ -3224,16 +3563,56 @@
     if (P.type && !r.full.includes(P.typeLabel)) return [];
     if (P.min && amt < P.min) return [];
     if (P.max && amt > P.max) return [];
-    const f = P.f, out = [], base = { t: r.time, a, who, amt };
+    const f = P.f, out = [], base = { t: r.time, a, who, amt, ips: r.full.match(IP_RE) || [] };
     if (TRANSFER_RE.test(a) && inRange(amt, f.trans)) out.push({ ...base, cat: 'trans' });
     if (SALE_RE.test(a) && CAR_RE.test(a) && inRange(amt, f.auto)) out.push({ ...base, cat: 'auto' });
     if (SALE_RE.test(a) && BIZ_RE.test(a) && inRange(amt, f.biz)) out.push({ ...base, cat: 'biz' });
     if (SALE_RE.test(a) && ACC_RE.test(a) && inRange(amt, f.acc)) out.push({ ...base, cat: 'acc' });
     return out;
   }
+  function banLogMatch(P, r) {
+    const action = String(r.action || r.full || '');
+    const lower = action.toLowerCase();
+    const isUnban = /(разбан|снял[а]?\s+(?:бан|блокиров)|аннулировал[а]?\s+бан|разблокировал[а]?)/i.test(action);
+    const isBan = /(забан|бан(?:\s|:|$)|блокиров|blocked)/i.test(action);
+    if (!isUnban && !isBan) return [];
+
+    let nick = '';
+    const targets = [
+      /(?:игрок(?:а|у)?|аккаунт(?:а|у)?)\s*[:#]?\s*([A-Za-z][\w.-]{2,})/i,
+      /(?:ник(?:нейм)?\s*[:=])\s*([A-Za-z][\w.-]{2,})/i,
+      /([A-Za-z][\w.-]{2,})\s+(?:был[а]?\s+)?забанен[а]?/i,
+      /(?:забанил[а]?|выдал[а]?\s+бан)\s+(?:игрока\s+)?([A-Za-z][\w.-]{2,})/i,
+    ];
+    for (const pattern of targets) { const found = action.match(pattern); if (found) { nick = found[1]; break; } }
+
+    let admin = '';
+    const adminMatch = action.match(/(?:администратор(?:ом)?|админ(?:ом)?)\s*[:#]?\s*([A-Za-z][\w.-]{2,})/i)
+      || action.match(/^([A-Za-z][\w.-]{2,})\s+(?:забанил[а]?|выдал[а]?\s+бан|снял[а]?\s+бан)/i);
+    if (adminMatch) admin = adminMatch[1];
+
+    const ips = [...new Set([...(action.match(IP_RE) || []), ...(String(r.full || '').match(IP_RE) || [])])];
+    const durationMatch = lower.match(/на\s+(\d+)\s*(секунд(?:ы)?|сек\.?|минут(?:ы)?|мин\.?|час(?:а|ов)?|день|дня|дней|дн\.?|сут(?:ки|ок)?|недел(?:ю|и|ь)|месяц(?:а|ев)?|год(?:а|ов)?|[smhdwy])/i);
+    let durationMs = null;
+    if (durationMatch) {
+      const unit = durationMatch[2];
+      const factor = /^(?:s|сек)/i.test(unit) ? 1000 : /^(?:m|мин)/i.test(unit) ? 60000 : /^(?:h|час)/i.test(unit) ? 3600000 :
+        /^(?:d|дн|день|дня|дней|сут)/i.test(unit) ? DAY_MS : /^(?:недел)/i.test(unit) ? 7 * DAY_MS : /^(?:месяц)/i.test(unit) ? 30 * DAY_MS : /^(?:y|год)/i.test(unit) ? 365 * DAY_MS : null;
+      if (factor) durationMs = Number(durationMatch[1]) * factor;
+    }
+    const permanent = /(навсегда|перманент|бессрочн)/i.test(action);
+    const untilMatch = action.match(/(?:до|по)\s+(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)/i);
+    const until = untilMatch ? parseDT(untilMatch[1].length === 10 ? untilMatch[1] + ' 23:59:59' : untilMatch[1]) : null;
+    const issued = parseDT(r.time || '');
+    return [{
+      t: r.time, a: action, event: isUnban ? 'unban' : 'ban', nick: nick || '?', admin: admin || '?', ips,
+      permanent, durationMs, expiresAt: until ? until.getTime() : (durationMs && issued && !isUnban ? issued.getTime() + durationMs : null),
+    }];
+  }
   function matchRow(job, r) {
     if (job.kind === 'probiv') return probivMatch(job.params, r);
     if (job.kind === 'mech') return mechClassify(r, job.params);
+    if (job.kind === 'bans') return banLogMatch(job.params, r);
     return virtMatch(job.params, r);
   }
 
@@ -3323,6 +3702,7 @@
   function rowLine(kind, r) {
     if (kind === 'probiv') return `${r.t} | ${r.a}`;
     if (kind === 'mech') return `[${r.cat}] ${r.t} | ${r.who} | ${r.a}`;
+    if (kind === 'bans') return `[${r.event}] ${r.t} | ${r.nick || '?'} | ${r.admin || '?'} | ${r.a}`;
     return `${r.sign}${r.amt} | ${r.t} | ${r.a}`;
   }
   function saveText(name, text) {
@@ -3433,10 +3813,21 @@
       else if (m[2]) out += `<b class="${tone}">${esc(f)}</b>`;
       else if (m[3]) out += `<b class="az">${esc(f)}</b>`;
       else if (m[4]) out += `<b class="sid">${esc(f)}</b>`;
-      else if (m[5]) out += `<b class="adm">${esc(f)}</b>`;
+      else if (m[5]) {
+        const info = SIMILAR_BY_NICK[f.toLowerCase()];
+        if (info) {
+          const tip = `Похожие аккаунты по IP:\n${[...info.accounts].join('\n')}`;
+          out += `<span class="cl-simwrap"><b class="adm">${esc(f)}</b><i class="cl-simicon">↔</i><span class="cl-simtip">${esc(tip)}</span></span>`;
+        } else out += `<b class="adm">${esc(f)}</b>`;
+      }
       else if (m[6]) out += `<b class="car">${esc(f)}</b>`;
       else if (m[7]) out += `${esc(m[7])}<b class="adm">${esc(m[8])}</b>`;
-      else out += esc(f);
+      else if (m[9]) {
+        const info = SIMILAR_BY_NICK[m[9].toLowerCase()];
+        const others = info ? [...info.accounts] : [];
+        const tip = `Похожие аккаунты по IP:\n${others.join('\n')}`;
+        out += `<span class="cl-simwrap"><b>${esc(f)}</b><i class="cl-simicon">↔</i><span class="cl-simtip">${esc(tip)}</span></span>`;
+      } else out += esc(f);
       last = m.index + f.length;
       if (f.length === 0) re.lastIndex++;
     }
@@ -3502,6 +3893,18 @@
     const from = normDT(q('#cl-v-from').value), to = normDT(q('#cl-v-to').value);
     if (!dateOk('virt', from, to)) return;
     runJob(makeJob('virt', nick, { nick }, from, to));
+  }
+  function startBans() {
+    if (!gateOk('bans') || isBusy()) return;
+    const value = q('#cl-ban-date').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return msgFor('bans', 'Выбери дату');
+    const parts = value.split('-').map(Number);
+    const start = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0);
+    if (isNaN(start.getTime()) || dayKey(start) !== value) return msgFor('bans', 'Некорректная дата');
+    const end = new Date(start.getTime()); end.setDate(end.getDate() + 1);
+    const from = fmtSite(start), to = fmtSite(new Date(end.getTime() - 1000));
+    if (!dateOk('bans', from, to)) return;
+    runJob(makeJob('bans', `Баны за ${value}`, { date: value }, from, to));
   }
   function saveMechFilters() {
     const mf = {
